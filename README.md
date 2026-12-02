@@ -14,6 +14,37 @@ Drop it onto any transparent PNG, graphic, or alpha node and it automatically ou
 - **Sharp Corners** — Chebyshev distance transform keeps 90° corners crisp
 - **Multi-threaded distance field** — large frames are split across CPU cores, with output identical to a single-threaded render
 
+## Install (Linux and macOS)
+
+The source is portable C++17 with no platform-specific code, and the OpenFX
+plugin format is the same on all three platforms — only the bundle's inner
+folder name differs (`Win64`, `Linux-x86-64`, `MacOS`).
+
+```bash
+git clone https://github.com/AcademySoftwareFoundation/openfx   # the SDK
+git clone <this repo> BarryStroke
+cd BarryStroke
+OFX_SDK_DIR=../openfx ./build-install.sh --user
+```
+
+`--user` installs into `~/.OFX/Plugins`. **DaVinci Resolve on Linux only loads
+third-party OFX plugins from there**, not from `/usr/OFX/Plugins`, so `--user`
+is usually the one you want. Without it the script installs system-wide with
+`sudo` (`/usr/OFX/Plugins` on Linux, `/Library/OFX/Plugins` on macOS), which
+other hosts accept.
+
+The script builds, writes the bundle with a versioned `Info.plist`, and copies it
+into place. Restart Resolve afterwards.
+
+**What is tested and what is not.** The plugin compiles and links cleanly on
+Linux — verified here, producing a valid 64-bit ELF shared object that exports
+`OfxGetPlugin` and `OfxGetNumberOfPlugins`. macOS is the same code, the same SDK
+and the same CMake path, but it has not been run, because no Mac is available to
+build on. Reported results on either platform are welcome.
+
+Releases publish a Windows build automatically. A Linux or macOS binary has to be
+built from source with the script above.
+
 ## Install (Windows)
 
 Current version: **2.0.0**
@@ -193,9 +224,15 @@ build-install.bat
 ```
 
 `OFX_SDK_DIR` defaults to `..\openfx` next to this checkout. On Windows, run the
-above in an **x64 Native Tools Command Prompt** so CMake finds MSVC. On Linux or
-macOS, use the same commands with `--config Release` omitted; the result is
-`build/BarryStroke.ofx`.
+above in an **x64 Native Tools Command Prompt** so CMake finds MSVC.
+
+On Linux or macOS the same commands work with `--config Release` omitted, then
+`./build-install.sh --user` instead of the `.bat`. The result is
+`build/BarryStroke.ofx`, a shared object rather than a DLL.
+
+Without an SDK the maths tests still build — they are plain C++ with no OpenFX
+types — so `cmake -S . -B build && cmake --build build && ctest --test-dir build`
+works on a bare machine. That is why CI runs them on every push.
 
 `build-install.bat` builds, stages a bundle under `bundle\` and copies it to
 `C:\Program Files\Common Files\OFX\Plugins`. Set `OFX_PLUGIN_DIR` beforehand to
