@@ -5,6 +5,14 @@ name: release
 #
 #   git tag -a v2.0.0 -m "BarryStroke 2.0.0" && git push origin v2.0.0
 #
+# A tag pushed from a normal checkout fires the `push` trigger above. A tag
+# created through the API with GITHUB_TOKEN does NOT - GitHub suppresses push
+# events for refs created by the token, to stop workflows triggering themselves
+# in a loop. In that case use the workflow_dispatch input instead, which is why
+# it exists:
+#
+#   gh workflow run release.yml --ref v2.0.0 -f tag=v2.0.0
+#
 # The workflow refuses to publish when the tag and CMakeLists.txt disagree,
 # because the version in the .ofx is what the host shows the user: a wrong
 # number there is how v1.0.0 ended up indistinguishable from a year of fixes.
