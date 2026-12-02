@@ -10,7 +10,8 @@ Drop it onto any transparent PNG, graphic, or alpha node and it automatically ou
 - **Style** — **Solid** or **Dashed** with integer **Dash count**, **Dash length (%)** (0–100% for write-on effects), and **Dash angle (deg)**
 - **Color** — **Solid** or **Gradient** (2-color linear gradient with **Gradient angle**)
 - **Glow** — optional outer bloom (**Glow size (%)** and **Glow intensity (%)**) that follows dashed strokes
-- **Sharp Corners** — separable Chebyshev distance transform keeps 90° corners crisp with zero per-frame heap allocations
+- **Sharp Corners** — Chebyshev distance transform keeps 90° corners crisp
+- **Multi-threaded distance field** — large frames are split across CPU cores, with output identical to a single-threaded render
 
 ## Install (Windows)
 
@@ -20,15 +21,143 @@ Drop it onto any transparent PNG, graphic, or alpha node and it automatically ou
 
 *(No C++, Python, or Visual Studio required — the C++ runtime is statically linked.)*
 
+## Parameters
+
+All sizes marked **%** are a percentage of the frame height, so a setting looks
+the same at HD, UHD and 4K. Percentages do not scale with the project aspect
+ratio or with non-square pixels.
+
+Where two ranges are listed, the first is the value the parameter accepts and
+the second is the span the Inspector's slider covers. Typing a value beyond the
+slider range still works.
+
+### Stroke
+
+| Parameter | Default | Range | What it does |
+|---|---|---|---|
+| Stroke width (%) | 1.0 | 0–100 (slider 0–5) | Thickness of the stroke band. 0 = no stroke. |
+| Stroke position | Center | Inside / Center / Outside | Whether the band sits on the edge, inside it, or outside it. |
+| Stroke opacity (%) | 100 | 0–100 | Overall transparency of the stroke. |
+| Feather (%) | 0 | 0–100 (slider 0–20) | Softness of the stroke's edge. The effective minimum is one pixel. |
+| Roundness (%) | 0 | 0–100 | 0 keeps sharp corners; higher values round them off with a circular arc. See the note below. |
+| Blend mode | Normal | Normal / Add / Screen / Multiply / Overlay | How the stroke combines with the picture underneath. |
+
+### Style
+
+| Parameter | Default | Range | What it does |
+|---|---|---|---|
+| Stroke style | Solid | Solid / Dashed | Solid draws a continuous outline; Dashed breaks it up. |
+| Dash count | 24 | 1–200 (slider 1–80) | Number of dashes around the subject. |
+| Dash length (%) | 50 | 0–100 | Duty cycle. 0 = invisible, 100 = effectively solid. Low values with animation give write-on effects. |
+| Dash angle (deg) | 0 | −360–360 (slider 0–360) | Rotates where the dash pattern starts. |
+| Dash cap | Flat | Flat / Round | Rounds the two ends of every dash. |
+
+The dash parameters are only shown when Stroke style is **Dashed**.
+
+### Color
+
+| Parameter | Default | Range | What it does |
+|---|---|---|---|
+| Color mode | Solid | Solid / Gradient | Solid uses one color; Gradient blends two across the frame. |
+| Color 1 | White | RGB | The stroke color, or the start of the gradient. |
+| Color 2 | (0, 0.6, 1) | RGB | The end of the gradient. |
+| Gradient angle (deg) | 0 | −360–360 (slider 0–360) | Direction of the gradient sweep. |
+
+Color 2 and Gradient angle are only shown when Color mode is **Gradient**.
+
+### Glow
+
+| Parameter | Default | Range | What it does |
+|---|---|---|---|
+| Glow | off | on/off | Adds a soft bloom around the outside of the stroke. |
+| Glow size (%) | 2 | 0–50 (slider 0–10) | How far the bloom reaches. |
+| Glow intensity (%) | 60 | 0–100 | How bright the bloom is. |
+
+Glow size and Glow intensity are only shown when Glow is on.
+
+### A note on Roundness
+
+Roundness morphologically opens the alpha mask before measuring the stroke, so
+the outline follows a rounded version of the shape. It is applied at a radius
+derived from the frame height, which means the visible effect is subtle at
+typical settings: at HD, 100% Roundness corresponds to a corner radius of only a
+couple of pixels, and the bottom of the slider is below the one-pixel floor at
+which any change occurs. Use **Feather** if you want a visibly softer result.
+
+## Behaviour worth knowing
+
+- **Fully opaque input.** If the source has no transparency at all (a JPEG, a
+  video clip, an already-composited image), there is no alpha edge to follow.
+  BarryStroke detects this and strokes the **frame border** instead, which suits
+  letterboxing and vignette effects. If you expected an outline around a subject,
+  add an alpha channel or a matte first.
+- **Input format.** The plugin composites in 32-bit float RGBA and expects the
+  picture to be premultiplied. Non-float projects are passed through unchanged —
+  if you see no stroke, check the timeline's processing depth.
+- **Alpha threshold.** A pixel counts as "visible" when its alpha is above 0.5.
+  Semi-transparent edges therefore snap to that threshold; raise the input's
+  contrast or pre-matte if you need finer control.
+
 ## Build from Source
 
-Requires the [OpenFX SDK](https://github.com/ofxa/openfx) and MSVC (x64 Native Tools Command Prompt):
+Requires the [OpenFX SDK](https://github.com/AcademySoftwareFoundation/openfx)
+and CMake 3.15 or newer. The plugin is built and tested against **OFX 1.5.1**.
 
 ```bat
 cmake -S . -B build -DOFX_SDK_DIR="..\openfx"
 cmake --build build --config Release
 build-install.bat
 ```
+
+`OFX_SDK_DIR` defaults to `..\openfx` next to this checkout. On Windows, run the
+above in an **x64 Native Tools Command Prompt** so CMake finds MSVC. On Linux or
+macOS, use the same commands with `--config Release` omitted; the result is
+`build/BarryStroke.ofx`.
+
+`build-install.bat` builds, stages a bundle under `bundle\` and copies it to
+`C:\Program Files\Common Files\OFX\Plugins`. Set `OFX_PLUGIN_DIR` beforehand to
+install somewhere else.
+
+## Tests
+
+The maths in `src/Stroke.h` and `src/AlphaDist.h` is plain C++ with no OpenFX
+types, so the tests need no SDK, no Resolve and no Windows:
+
+```bat
+cmake -S . -B build
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Two suites run: `AlphaDistTest` (the distance fields) and `StrokeTest` (the
+stroke band, blend maths and the exact call path the renderer uses). Pass
+`-DBARRYSTROKE_BUILD_TESTS=OFF` to skip them.
+
+**A note on `-C`.** Visual Studio and Xcode are multi-config generators: the
+test executables go into a per-configuration folder such as `build\Release`,
+so CTest has to be told which one with `-C <config>`. If you omit it you get
+"Test not available without configuration". Makefiles and Ninja are
+single-config and ignore `-C`, so the same command works there. Always pass
+`--config`/`-C` on Windows and the two stay in step.
+
+## Debugging
+
+`src/Host.cpp` has a `logLine()` helper that appends to a `log.txt` file. It is
+compiled out by default, so a release build never writes to disk. Enable it by
+defining `OFX_DEBUG_LOG=1`:
+
+```bat
+cmake -S . -B build -DOFX_SDK_DIR="..\openfx" -DCMAKE_CXX_FLAGS="/DOFX_DEBUG_LOG=1"
+```
+
+Two limitations to be aware of before you reach for this:
+
+- The logging call uses `fopen_s`, which is MSVC-only. Defining `OFX_DEBUG_LOG=1`
+  on Linux or macOS will not compile.
+- The output path is currently hard-coded to the author's project directory
+  (`src/Host.cpp`). On any other machine the log is silently not written.
+
+Both are confined to the debug path and do not affect a normal build.
 
 ## License
 

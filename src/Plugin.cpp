@@ -60,6 +60,32 @@ static OfxStatus describe(OfxImageEffectHandle effect)
 
     gPropHost->propSetInt(effectProps, kOfxImageEffectPropSupportsMultipleClipDepths, 0, 0);
 
+    // How many simultaneous renders this plugin can cope with.
+    //
+    // Render() touches no state shared between instances: the only mutable
+    // data is either a local or a thread_local scratch buffer (see the
+    // thread_local scalars in Render.cpp and AlphaDist.h). So instances are
+    // safe to render at the same time, which is what InstanceSafe means.
+    //
+    // It is deliberately NOT FullySafe: a single instance is never asked to
+    // render two windows at once, and AlphaDist already spreads one render
+    // over several threads itself (detail::parallelFor). Declaring FullySafe
+    // would let a host add a second layer of parallelism on top, which
+    // oversubscribes the CPU for no gain. It would also require renaming the
+    // existing thread_local buffers, because two renders of the same instance
+    // can land on the same thread.
+    gPropHost->propSetString(effectProps, kOfxImageEffectPluginRenderThreadSafety, 0,
+                             kOfxImageEffectRenderInstanceSafe);
+
+    // The alpha-distance maths needs the whole image and reads beyond the
+    // render window, so this plugin cannot be handed tiles or partial images.
+    gPropHost->propSetInt(effectProps, kOfxImageEffectPropSupportsTiles, 0, 0);
+    gPropHost->propSetInt(effectProps, kOfxImageEffectPropSupportsMultiResolution, 0, 0);
+
+    // Render() composites premultiplied RGBA (see compositeStroke in Stroke.h).
+    gPropHost->propSetString(effectProps, kOfxImageEffectPropPreMultiplication, 0,
+                             kOfxImagePreMultiplied);
+
     return kOfxStatOK;
 }
 

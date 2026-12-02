@@ -1,0 +1,95 @@
+name: build-and-test
+
+on:
+  # Run on every branch, not just main. A branch is where regressions are
+  # introduced, and waiting for a pull request to find out is too late.
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # The maths headers (src/Stroke.h, src/AlphaDist.h) are plain C++ with no
+  # OpenFX types. This job needs no SDK, no Windows-specific tooling and no
+  # Resolve, so it runs fast on every push.
+  maths-tests:
+    name: Maths tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DBARRYSTROKE_BUILD_TESTS=ON
+
+      - name: Build tests (Release)
+        run: cmake --build build --config Release --target AlphaDistTest StrokeTest
+
+      - name: Run tests (Release)
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      # Also run the Debug configuration. The two configurations take different
+      # compiler paths (iterator debugging, assertions) and the local Windows
+      # instructions build Debug by default, so a Debug-only failure would
+      # otherwise never be seen here.
+      - name: Build tests (Debug)
+        run: cmake --build build --config Debug --target AlphaDistTest StrokeTest
+
+      - name: Run tests (Debug)
+        run: ctest --test-dir build -C Debug --output-on-failure
+
+  # Builds the actual .ofx against a pinned OpenFX SDK. This is the job that
+  # catches "it only compiles on the author's machine" problems.
+  #
+  # The SDK is fetched with actions/checkout rather than curl+tar: checkout
+  # handles the Windows paths, so there is no shell portability to get wrong.
+  plugin-build:
+    name: Plugin build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Checkout BarryStroke
+        uses: actions/checkout@v4
+
+      - name: Checkout OpenFX SDK (OFX_Release_1.5.1)
+        uses: actions/checkout@v4
+        with:
+          repository: AcademySoftwareFoundation/openfx
+          ref: OFX_Release_1.5.1
+          path: ofx-sdk
+
+      - name: Verify the SDK headers are present
+        shell: bash
+        run: |
+          if [ ! -f ofx-sdk/include/ofxImageEffect.h ]; then
+            echo "OpenFX SDK headers missing at ofx-sdk/include" >&2
+            ls -la ofx-sdk || true
+            exit 1
+          fi
+          echo "SDK headers found"
+
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DOFX_SDK_DIR="${{ github.workspace }}/ofx-sdk"
+          -DBARRYSTROKE_BUILD_TESTS=OFF
+
+      - name: Build plugin
+        run: cmake --build build --config Release
+
+      - name: Check the .ofx was produced
+        shell: bash
+        run: |
+          set -euo pipefail
+          found="$(find build -name 'BarryStroke.ofx' -type f)"
+          if [ -z "$found" ]; then
+            echo "No BarryStroke.ofx was produced" >&2
+            exit 1
+          fi
+          echo "$found"
+          echo "Built OK"
