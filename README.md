@@ -77,20 +77,31 @@ Glow size and Glow intensity are only shown when Glow is on.
 
 ### A note on Roundness
 
-Roundness morphologically opens the alpha mask before measuring the stroke, so
-the outline follows a rounded version of the shape. The value is a percentage of
-the frame height: **100% means a corner radius of a quarter of the height**, the
-same convention as a Figma rectangle radius expressed on the shorter side.
+Roundness morphologically **opens** the alpha mask before measuring the stroke,
+so the outline follows a rounded version of the shape. The value is a percentage
+of the frame height: **100% means a rounding radius of a quarter of the height**.
 
-| Roundness | Corner radius at 1080p | at 4K |
+Because it is an opening, anything thinner than **twice the radius** is removed
+entirely. That is what makes the corners circular, and it is also why a very
+high setting erodes thin features:
+
+| Roundness | Radius at 1080p | Features thinner than this are removed |
 |---|---|---|
-| 10% | 27 px | 54 px |
-| 25% | 68 px | 135 px |
-| 50% | 135 px | 270 px |
-| 100% | 270 px | 540 px |
+| 25% | 17 px | 34 px (3% of the height) |
+| 50% | 34 px | 68 px (6%) |
+| 55% (slider max) | 37 px | 74 px (7%) |
+| 100% | 68 px | 135 px (12.5%) |
 
-0% leaves corners sharp. Very large values can round a shape away entirely, so
-if the stroke disappears, lower this first.
+The radius is additionally capped at 45% of the subject's smaller half-extent,
+so **no setting can make the stroke disappear** — the worst case is a heavily
+rounded outline. If you still lose a thin limb, lower Roundness.
+
+The slider stops at 55%, where corners on any subject smaller than the frame are
+already circular. Values above that are still accepted, so projects saved with a
+higher number keep loading.
+
+Roundness affects the **stroke shape only** — the image inside the stroke is
+never altered. To round the artwork itself you need a mask or matte upstream.
 
 ## Behaviour worth knowing
 

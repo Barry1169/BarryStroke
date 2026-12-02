@@ -200,7 +200,16 @@ OfxStatus describeInContext(OfxImageEffectHandle effect, OfxPropertySetHandle /*
     defineChoice(ps, "strokeAlign",   "Stroke position", { "Inside", "Center", "Outside" }, 1, false, "strokeGroup");
     defineDouble(ps, "strokeOpacity", "Stroke opacity (%)", 100.0, 0.0, 100.0, 0.0, 100.0, "strokeGroup", false);
     defineDouble(ps, "feather",       "Feather (%)", 0.0, 0.0, 100.0, 0.0, 20.0, "strokeGroup", false);
-    defineDouble(ps, "roundness",     "Roundness (%)", 0.0, 0.0, 100.0, 0.0, 100.0, "strokeGroup", false);
+    // Roundness is an opening radius. At 100% it used to be a quarter of the
+    // frame height, which erased any feature thinner than half the frame and
+    // made the top of the slider destructive. 25% of the height is the ceiling
+    // now, so the worst case removes features thinner than 12.5% of the height
+    // - still strong, but no longer able to swallow a whole subject. The
+    // slider's own range stops at the equivalent of 55%, where the corners are
+    // already circular on anything smaller than the frame, and the remaining
+    // headroom exists only so old projects that stored larger values keep
+    // loading rather than snapping.
+    defineDouble(ps, "roundness",     "Roundness (%)", 0.0, 0.0, 100.0, 0.0, 55.0, "strokeGroup", false);
     defineChoice(ps, "blendMode",     "Blend mode", { "Normal", "Add", "Screen", "Multiply", "Overlay" }, 0, false, "strokeGroup");
 
     // ---- Style (Solid / Dashed) -----------------------------------------
