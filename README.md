@@ -160,6 +160,27 @@ that don't use it render exactly as before.
   Semi-transparent edges therefore snap to that threshold; raise the input's
   contrast or pre-matte if you need finer control.
 
+## Releasing
+
+The version lives in one place: `project(BarryStroke VERSION x.y.z)` in
+`CMakeLists.txt`. Everything else reads it from there.
+
+```bash
+# 1. bump the version in CMakeLists.txt, commit, merge to main
+# 2. tag it
+git tag -a v2.0.1 -m "BarryStroke 2.0.1"
+git push origin v2.0.1
+```
+
+Pushing the tag builds the Windows `.ofx` on GitHub's Windows runner, runs the
+tests, assembles the bundle and publishes the release with the zip attached. The
+workflow **refuses to publish if the tag and `CMakeLists.txt` disagree**, because
+the number baked into the `.ofx` is what the host shows the user.
+
+Note: a tag created through the GitHub API rather than a normal `git push` won't
+fire the `push` trigger — GitHub suppresses push events for refs made with
+`GITHUB_TOKEN`. Use `gh workflow run release.yml --ref <tag> -f tag=<tag>`.
+
 ## Build from Source
 
 Requires the [OpenFX SDK](https://github.com/AcademySoftwareFoundation/openfx)
