@@ -1,0 +1,78 @@
+name: build-and-test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  # The maths headers (src/Stroke.h, src/AlphaDist.h) are plain C++ with no
+  # OpenFX types. This job needs no SDK, no Windows and no Resolve, so it runs
+  # fast on every push and pull request.
+  maths-tests:
+    name: Maths tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DBARRYSTROKE_BUILD_TESTS=ON
+
+      - name: Build tests
+        run: cmake --build build --config Release --target AlphaDistTest StrokeTest
+
+      - name: Run tests
+        run: ctest --test-dir build --build-config Release --output-on-failure
+
+  # Builds the actual .ofx against a pinned OpenFX SDK. This is the job that
+  # catches "it compiles on the author's machine" problems.
+  plugin-build:
+    name: Plugin build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      OFX_SDK_VERSION: OFX_Release_1.5.1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch OpenFX SDK ${{ env.OFX_SDK_VERSION }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ofx"
+          curl -fsSL \
+            "https://codeload.github.com/AcademySoftwareFoundation/openfx/tar.gz/refs/tags/${OFX_SDK_VERSION}" \
+            -o "$RUNNER_TEMP/ofx.tar.gz"
+          tar xzf "$RUNNER_TEMP/ofx.tar.gz" -C "$RUNNER_TEMP/ofx" --strip-components=1
+          test -f "$RUNNER_TEMP/ofx/include/ofxImageEffect.h"
+
+      - name: Configure
+        shell: bash
+        run: |
+          cmake -S . -B build \
+            -DOFX_SDK_DIR="$RUNNER_TEMP/ofx" \
+            -DBARRYSTROKE_BUILD_TESTS=OFF
+
+      - name: Build plugin
+        run: cmake --build build --config Release
+
+      - name: Check the .ofx was produced
+        shell: bash
+        run: |
+          set -euo pipefail
+          found="$(find build -name 'BarryStroke.ofx' -type f)"
+          if [ -z "$found" ]; then
+            echo "No BarryStroke.ofx was produced" >&2
+            exit 1
+          fi
+          echo "$found"
+          echo "Built OK"
