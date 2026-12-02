@@ -1,10 +1,10 @@
 name: build-and-test
 
 on:
+  # Run on every branch, not just main. A branch is where regressions are
+  # introduced, and waiting for a pull request to find out is too late.
   push:
-    branches: [main]
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
