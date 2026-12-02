@@ -78,11 +78,19 @@ Glow size and Glow intensity are only shown when Glow is on.
 ### A note on Roundness
 
 Roundness morphologically opens the alpha mask before measuring the stroke, so
-the outline follows a rounded version of the shape. It is applied at a radius
-derived from the frame height, which means the visible effect is subtle at
-typical settings: at HD, 100% Roundness corresponds to a corner radius of only a
-couple of pixels, and the bottom of the slider is below the one-pixel floor at
-which any change occurs. Use **Feather** if you want a visibly softer result.
+the outline follows a rounded version of the shape. The value is a percentage of
+the frame height: **100% means a corner radius of a quarter of the height**, the
+same convention as a Figma rectangle radius expressed on the shorter side.
+
+| Roundness | Corner radius at 1080p | at 4K |
+|---|---|---|
+| 10% | 27 px | 54 px |
+| 25% | 68 px | 135 px |
+| 50% | 135 px | 270 px |
+| 100% | 270 px | 540 px |
+
+0% leaves corners sharp. Very large values can round a shape away entirely, so
+if the stroke disappears, lower this first.
 
 ## Behaviour worth knowing
 

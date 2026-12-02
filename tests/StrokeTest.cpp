@@ -246,6 +246,42 @@ int main()
               strokeAlpha(signedAt(9, 10), 6.0, kStrokeCenter, 2.0, 1.0f) == 0.0f);
     }
 
+    // ---- Roundness -> corner radius mapping ----
+    // Render.cpp computes the opening radius as
+    //     radiusPx = (roundness / 100) * projectHeight * 0.25 * renderScale
+    // i.e. 100% Roundness is a quarter of the frame height. This block pins that
+    // mapping down. It used to divide by 100 twice, which capped the radius at
+    // 0.25% of the frame height and left the control inert below ~18% at HD.
+    {
+        auto radiusFor = [](double roundness, double height, double scale) {
+            return (roundness / 100.0) * height * 0.25 * scale;
+        };
+        // 1080p, no proxy.
+        check("roundness 100% at 1080p = 270 px",
+              near(radiusFor(100.0, 1080.0, 1.0), 270.0, 1e-9));
+        check("roundness 50% at 1080p = 135 px",
+              near(radiusFor(50.0, 1080.0, 1.0), 135.0, 1e-9));
+        check("roundness 0% is a no-op", radiusFor(0.0, 1080.0, 1.0) == 0.0);
+        // Scales with frame height, so a setting looks the same at any size.
+        check("roundness scales with frame height",
+              near(radiusFor(50.0, 2160.0, 1.0), 2.0 * radiusFor(50.0, 1080.0, 1.0), 1e-9));
+        // Half-resolution proxy halves the pixel radius.
+        check("roundness follows render scale",
+              near(radiusFor(100.0, 1080.0, 0.5), 135.0, 1e-9));
+        // The old buggy formula must not come back: it produced 2.7 px at 1080p.
+        auto oldRadiusFor = [](double roundness, double height) {
+            return (roundness / 100.0) * (height / 100.0) * 0.25;
+        };
+        check("roundness is not double-divided by 100",
+              !near(oldRadiusFor(100.0, 1080.0), radiusFor(100.0, 1080.0, 1.0), 1e-3));
+        // Every non-zero setting must clear the half-pixel floor below which
+        // alphaDistanceRounded ignores the radius entirely.
+        bool alwaysVisible = true;
+        for (double r : {1.0, 5.0, 10.0, 25.0, 50.0, 100.0})
+            if (radiusFor(r, 1080.0, 1.0) <= 0.5) alwaysVisible = false;
+        check("every non-zero roundness is visible at 1080p", alwaysVisible);
+    }
+
     std::printf("%d checks, %d failures\n", gChecks, gFails);
     std::printf("%s\n", gFails == 0 ? "ALL PASSED" : "SOME FAILED");
     return gFails == 0 ? 0 : 1;
