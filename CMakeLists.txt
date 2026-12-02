@@ -4,6 +4,14 @@ project(BarryStroke LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# AlphaDist.h spreads the distance-field maths over std::thread when the image
+# is large enough to be worth it. Threads must be linked explicitly on Linux
+# (-pthread); MSVC and macOS link them implicitly, and the imported target
+# handles all three. THREADS_PREFER_PTHREAD_FLAG makes CMake use -pthread
+# rather than -lpthread, which is what the standard library needs.
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_package(Threads REQUIRED)
+
 # Single-config generators (Makefiles, Ninja) default to an empty build type,
 # which produces an unoptimised plugin. Default to Release so `cmake -B build`
 # gives a usable plugin without extra flags. Multi-config generators (Visual
@@ -38,6 +46,9 @@ if(BARRYSTROKE_BUILD_TESTS)
   target_include_directories(AlphaDistTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
   target_include_directories(StrokeTest    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
+  target_link_libraries(AlphaDistTest PRIVATE Threads::Threads)
+  target_link_libraries(StrokeTest    PRIVATE Threads::Threads)
+
   if(MSVC)
     target_compile_options(AlphaDistTest PRIVATE /W4)
     target_compile_options(StrokeTest    PRIVATE /W4)
@@ -67,6 +78,8 @@ if(EXISTS "${OFX_SDK_DIR}/include/ofxImageEffect.h")
 
   # Where to find ofxImageEffect.h, ofxCore.h and the other OpenFX headers.
   target_include_directories(BarryStroke PRIVATE "${OFX_SDK_DIR}/include")
+
+  target_link_libraries(BarryStroke PRIVATE Threads::Threads)
 
   # Name the file BarryStroke.ofx instead of libBarryStroke.dll.
   set_target_properties(BarryStroke PROPERTIES PREFIX "" SUFFIX ".ofx")

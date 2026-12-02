@@ -10,7 +10,8 @@ Drop it onto any transparent PNG, graphic, or alpha node and it automatically ou
 - **Style** — **Solid** or **Dashed** with integer **Dash count**, **Dash length (%)** (0–100% for write-on effects), and **Dash angle (deg)**
 - **Color** — **Solid** or **Gradient** (2-color linear gradient with **Gradient angle**)
 - **Glow** — optional outer bloom (**Glow size (%)** and **Glow intensity (%)**) that follows dashed strokes
-- **Sharp Corners** — separable Chebyshev distance transform keeps 90° corners crisp with zero per-frame heap allocations
+- **Sharp Corners** — Chebyshev distance transform keeps 90° corners crisp
+- **Multi-threaded distance field** — large frames are split across CPU cores, with output identical to a single-threaded render
 
 ## Install (Windows)
 

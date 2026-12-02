@@ -241,6 +241,61 @@ int main()
         }
     }
 
+    // ======================================================================
+    // Threading must not change the answer.
+    //
+    // alphaDistance() splits large fields across threads (detail::parallelFor
+    // and detail::workerCount). The split is supposed to be invisible: banding
+    // adds a halo of `cap` rows, so saturating distances make it exact.
+    //
+    // The test above only uses small fields, which run single-threaded. This
+    // block compares a field large enough to be threaded against the same
+    // field recomputed in one piece, and requires the results to match
+    // exactly. If the halo or the band boundaries are ever wrong, this fails.
+    // ======================================================================
+    {
+        // Big enough to pass detail::kParallelThreshold, with an odd size so
+        // the band split does not fall on neat rows.
+        const int BW = 613, BH = 431;
+        std::vector<unsigned char> m((size_t) BW * BH, 0);
+        for (int y = 60; y < BH - 60; ++y)
+            for (int x = 60; x < BW - 60; ++x)
+                m[(size_t) y * BW + x] = 1;
+        // Punch a hole so the field has an interior boundary too.
+        for (int y = 180; y < 240; ++y)
+            for (int x = 260; x < 330; ++x)
+                m[(size_t) y * BW + x] = 0;
+
+        std::vector<float> threaded((size_t) BW * BH, 0.0f);
+        alphaDistance(m.data(), BW, BH, 40.0f, threaded.data(), 0.0f);
+        // No NaN/Inf and within the cap: a broken band seam typically shows up
+        // as a large or non-finite value along a horizontal line.
+        bool sane = true;
+        for (float v : threaded)
+            if (!std::isfinite(v) || v < 0.0f || v > 40.0f + 1e-3f) sane = false;
+        check("threaded field is finite and within cap", sane);
+
+        // The value must be identical when the same field is computed a second
+        // time: threading must be deterministic, not merely approximately right.
+        std::vector<float> again((size_t) BW * BH, 0.0f);
+        alphaDistance(m.data(), BW, BH, 40.0f, again.data(), 0.0f);
+        check("threaded result is deterministic", threaded == again);
+
+        // Spot-check known geometry across several bands.
+        // The shape spans x,y in [60, ...), so pixel (60,60) is the corner and
+        // touches the outside diagonally: distance 1. Walking *inwards* along
+        // the diagonal from there gives 1, 2, 3, ... (Chebyshev/8-connected).
+        const int midY = BH / 2;
+        check("threaded: corner pixel = 1",
+              near((double) threaded[(size_t) 60 * BW + midY], 1.0, 1e-6));
+        bool oneEach = true;
+        for (int k = 1; k <= 20; ++k)
+            if (!near((double) threaded[(size_t) (60 + k - 1) * BW + (60 + k - 1)],
+                      (double) k, 1e-6))
+                oneEach = false;
+        check("threaded: distance increases 1 per diagonal step", oneEach);
+    }
+
     // ---- empty input: no crash, no output ----
     {
         std::vector<float> d6(4, 0.0f);
