@@ -299,6 +299,47 @@ int main()
         check("clamped radius can never erase the subject", neverErases);
     }
 
+    // ---- Round the image too: cutting the picture to the rounded outline ----
+    // The stroke follows the rounded shape either way. Whether the *picture* is
+    // cut to it as well is a separate switch, off by default so the effect keeps
+    // its old "draw on top of the input" behaviour.
+    {
+        // One-pixel coverage ramp: 0 outside, 1 well inside, and the pixel that
+        // straddles the new edge is partly transparent.
+        check("coverage outside is 0",   roundedCoverage(-2.0) == 0.0f);
+        check("coverage on the edge is half", near(roundedCoverage(0.0), 0.5, 1e-6));
+        check("coverage inside is 1",    roundedCoverage(2.0) == 1.0f);
+        check("coverage never exceeds 1", roundedCoverage(1e6) == 1.0f);
+        check("coverage never goes below 0", roundedCoverage(-1e6) == 0.0f);
+        check("coverage is monotonic",
+              roundedCoverage(-0.4) < roundedCoverage(0.1) &&
+              roundedCoverage(0.1) < roundedCoverage(0.6));
+
+        // With Roundness 0 the rounded mask must be the input mask exactly,
+        // otherwise turning the switch on would still alter the picture.
+        const int w = 64, h = 48;
+        std::vector<unsigned char> mask((size_t) w * h, 0), out((size_t) w * h, 1);
+        for (int y = 8; y < 32; ++y)
+            for (int x = 8; x < 40; ++x)
+                mask[(size_t) y * w + x] = 1;
+        roundedMask(mask.data(), w, h, 0.0f, out.data());
+        bool same = true;
+        for (size_t i = 0; i < mask.size(); ++i)
+            if (mask[i] != out[i]) same = false;
+        check("roundImage with roundness 0 leaves the mask untouched", same);
+
+        // A real radius must bite the corners of a square and keep its middle.
+        std::vector<unsigned char> rounded((size_t) w * h, 0);
+        roundedMask(mask.data(), w, h, 6.0f, rounded.data());
+        check("rounded mask clears the corner", rounded[(size_t) 8 * w + 8] == 0);
+        check("rounded mask keeps the centre", rounded[(size_t) 20 * w + 24] == 1);
+        // ... and it may only ever remove pixels, never add any.
+        bool subset = true;
+        for (size_t i = 0; i < mask.size(); ++i)
+            if (rounded[i] && !mask[i]) subset = false;
+        check("rounded mask never grows the shape", subset);
+    }
+
     std::printf("%d checks, %d failures\n", gChecks, gFails);
     std::printf("%s\n", gFails == 0 ? "ALL PASSED" : "SOME FAILED");
     return gFails == 0 ? 0 : 1;

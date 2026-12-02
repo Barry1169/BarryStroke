@@ -38,6 +38,7 @@ FrameParams readFrameParams(OfxParamSetHandle ps, double t)
     getDouble(ps, "feather",       t, p.feather);
     getInt   (ps, "blendMode",     t, p.blendMode);
     getDouble(ps, "roundness",     t, p.roundness);
+    getInt   (ps, "roundImage",    t, p.roundImage);
 
     getInt   (ps, "strokeStyle",   t, p.strokeStyle);
     getInt   (ps, "dashCount",     t, p.dashCount);

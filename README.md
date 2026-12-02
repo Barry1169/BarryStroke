@@ -6,7 +6,8 @@ Drop it onto any transparent PNG, graphic, or alpha node and it automatically ou
 ## Features
 
 - **Automatic Alpha Edge Detection** — instantly outlines any transparent image or alpha-enabled node
-- **Stroke Settings** — Width (%), Position (**Inside / Center / Outside**), Opacity (%), Feather (%), and **Blend Mode** (**Normal, Add, Screen, Multiply, Overlay**)
+- **Stroke Settings** — Width (%), Position (**Inside / Center / Outside**), Opacity (%), Feather (%), **Roundness**, and **Blend Mode** (**Normal, Add, Screen, Multiply, Overlay**)
+- **Round the image too** — optionally cut the picture itself to the rounded outline, so the subject's own corners are rounded and not just the stroke's
 - **Style** — **Solid** or **Dashed** with integer **Dash count**, **Dash length (%)** (0–100% for write-on effects), and **Dash angle (deg)**
 - **Color** — **Solid** or **Gradient** (2-color linear gradient with **Gradient angle**)
 - **Glow** — optional outer bloom (**Glow size (%)** and **Glow intensity (%)**) that follows dashed strokes
@@ -39,7 +40,8 @@ slider range still works.
 | Stroke position | Center | Inside / Center / Outside | Whether the band sits on the edge, inside it, or outside it. |
 | Stroke opacity (%) | 100 | 0–100 | Overall transparency of the stroke. |
 | Feather (%) | 0 | 0–100 (slider 0–20) | Softness of the stroke's edge. The effective minimum is one pixel. |
-| Roundness (%) | 0 | 0–100 | 0 keeps sharp corners; higher values round them off with a circular arc. See the note below. |
+| Roundness (%) | 0 | 0–100 (slider 0–55) | 0 keeps sharp corners; higher values round them off with a circular arc. See the note below. |
+| Round the image too | Off | On / Off | Cuts the picture itself to the rounded outline instead of only rounding the stroke. See the note below. |
 | Blend mode | Normal | Normal / Add / Screen / Multiply / Overlay | How the stroke combines with the picture underneath. |
 
 ### Style
@@ -100,15 +102,33 @@ The slider stops at 55%, where corners on any subject smaller than the frame are
 already circular. Values above that are still accepted, so projects saved with a
 higher number keep loading.
 
-Roundness affects the **stroke shape only** — the image inside the stroke is
-never altered. To round the artwork itself you need a mask or matte upstream.
+### Rounding the image itself
+
+By default Roundness shapes the **stroke only** — the picture inside is passed
+through untouched, because the stroke is drawn on top of the input. Turn on
+**Round the image too** to cut the picture to that same rounded outline: the
+subject's corners are then genuinely rounded away and everything outside them
+becomes transparent, so the effect can sit over another layer.
+
+Two things follow from that:
+
+- The switch does nothing on its own: Roundness decides where the new edge
+  goes, and the switch decides whether the picture is cut to it. At Roundness 0
+  there is no rounded outline, so the switch has no visible effect.
+- The cut edge is antialiased over one pixel and never grows beyond the input,
+  so a rounded picture cannot pick up a halo or bleed past its original bounds.
+
+With **Round the image too** off, nothing about the picture changes, so projects
+that don't use it render exactly as before.
 
 ## Behaviour worth knowing
 
 - **Fully opaque input.** If the source has no transparency at all (a JPEG, a
   video clip, an already-composited image), there is no alpha edge to follow.
   BarryStroke detects this and strokes the **frame border** instead, which suits
-  letterboxing and vignette effects. If you expected an outline around a subject,
+  letterboxing and vignette effects. Roundness rounds that frame rectangle too,
+  and **Round the image too** crops the picture to it — handy for a rounded
+  frame over another layer. If you expected an outline around a *subject*,
   add an alpha channel or a matte first.
 - **Input format.** The plugin composites in 32-bit float RGBA and expects the
   picture to be premultiplied. Non-float projects are passed through unchanged —
