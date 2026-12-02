@@ -94,25 +94,69 @@ static void parallelFor(int n, int workers, Fn fn)
     const int chunk = (n + workers - 1) / workers;
     std::vector<std::thread> pool;
     pool.reserve((size_t) workers);
-    int spawned = 0;
-    try {
-        for (int k = 0; k < workers; ++k) {
-            const int lo = k * chunk;
-            if (lo >= n)
-                break;
-            const int hi = std::min(n, lo + chunk);
+    bool spawnFailed = false;
+    for (int k = 0; k < workers; ++k) {
+        const int lo = k * chunk;
+        if (lo >= n)
+            break;
+        const int hi = std::min(n, lo + chunk);
+        try {
             pool.emplace_back(fn, lo, hi);
-            ++spawned;
+        }
+        catch (...) {
+            // Out of threads or memory. This exact range has NOT run, so stop
+            // spawning and let the ranges already started finish.
+            spawnFailed = true;
+            break;
         }
     }
-    catch (...) {
-        // Out of threads or memory: the ranges already running will finish.
-        // Anything not spawned is done here, serially.
-        for (auto &t : pool)
-            t.join();
-        if (spawned * chunk < n)
-            fn(spawned * chunk, n);
+
+    // Any range that never got a thread must still run, exactly once, or the
+    // output is left unwritten. Process the remaining ranges here on the
+    // calling thread, then join.
+    int remaining = (int) ((size_t) pool.size() * (size_t) chunk);
+    if (spawnFailed) {
+        for (int lo = remaining; lo < n; lo += chunk)
+            fn(lo, std::min(n, lo + chunk));
+    }
+    for (auto &t : pool)
+        t.join();
+}
+
+// Call fn(begin, end) over [0, n) split into `workers` contiguous chunks and
+// run them on threads. Same contract as parallelFor, but the chunking is driven
+// by element count rather than a fixed number of slices, which suits flat loops
+// over a whole image.
+template <class Fn>
+static void parallelRange(size_t n, int workers, Fn fn)
+{
+    if (n == 0)
         return;
+    if (workers <= 1) {
+        fn((size_t) 0, n);
+        return;
+    }
+    const size_t chunk = (n + (size_t) workers - 1) / (size_t) workers;
+    std::vector<std::thread> pool;
+    pool.reserve((size_t) workers);
+    size_t spawned = 0;
+    bool spawnFailed = false;
+    for (int k = 0; k < workers && spawned < n; ++k) {
+        const size_t lo = spawned;
+        const size_t hi = std::min(n, lo + chunk);
+        try {
+            pool.emplace_back(fn, lo, hi);
+        }
+        catch (...) {
+            spawnFailed = true;
+            break;
+        }
+        spawned = hi;
+    }
+
+    if (spawnFailed) {
+        for (size_t lo = spawned; lo < n; lo += chunk)
+            fn(lo, std::min(n, lo + chunk));
     }
     for (auto &t : pool)
         t.join();
@@ -194,14 +238,24 @@ static void alphaDistance(const unsigned char *mask, int w, int h,
             });
         };
 
-        banded(false, buf.data());
-        for (size_t i = 0; i < N; ++i)
-            out[i] = mask[i] ? buf[i] : 0.0f;
+        // IMPORTANT: pass buf.data() in, do not read `buf` inside a worker.
+        // `buf` is thread_local, so a worker thread would see its own (empty)
+        // copy of the vector rather than this thread's scratch. Capturing the
+        // raw pointer keeps every task looking at the same memory.
+        float *const scratch = buf.data();
 
-        banded(true, buf.data());
-        for (size_t i = 0; i < N; ++i)
-            if (!mask[i])
-                out[i] = buf[i];
+        banded(false, scratch);
+        detail::parallelRange(N, workers, [&](size_t lo, size_t hi) {
+            for (size_t i = lo; i < hi; ++i)
+                out[i] = mask[i] ? scratch[i] : 0.0f;
+        });
+
+        banded(true, scratch);
+        detail::parallelRange(N, workers, [&](size_t lo, size_t hi) {
+            for (size_t i = lo; i < hi; ++i)
+                if (!mask[i])
+                    out[i] = scratch[i];
+        });
     };
 
     if (r <= 0.0f) {
@@ -215,10 +269,10 @@ static void alphaDistance(const unsigned char *mask, int w, int h,
     int maxDim = std::max(w, h);
 
     auto runEDT = [&](bool zeroIsInside) {
-        for (size_t i = 0; i < N; ++i) {
-            bool inside = mask[i] != 0;
-            f[i] = (inside == zeroIsInside) ? 0.0f : inf;
-        }
+        detail::parallelRange(N, workers, [&](size_t lo, size_t hi) {
+            for (size_t i = lo; i < hi; ++i)
+                f[i] = ((mask[i] != 0) == zeroIsInside) ? 0.0f : inf;
+        });
         // Pass 1: along columns (vertical). Each column is independent, so the
         // columns are split across threads directly with no halo needed.
         detail::parallelFor(w, workers, [&](int x0, int x1) {
@@ -238,27 +292,27 @@ static void alphaDistance(const unsigned char *mask, int w, int h,
 
     // Distance to the nearest outside pixel (for inside pixels) ...
     runEDT(false);
-    {
-        auto sq = [&](size_t i) { distOut[i] = std::min(cap, std::sqrt(f[i])); };
-        for (size_t i = 0; i < N; ++i)
-            if (mask[i])
-                sq(i);
-            else
-                distOut[i] = 0.0f;
-    }
+    detail::parallelRange(N, workers, [&](size_t lo, size_t hi) {
+        for (size_t i = lo; i < hi; ++i)
+            distOut[i] = mask[i] ? std::min(cap, std::sqrt(f[i])) : 0.0f;
+    });
 
     // ... and to the nearest inside pixel (for outside pixels).
     runEDT(true);
-    for (size_t i = 0; i < N; ++i)
-        if (!mask[i])
-            distOut[i] = std::min(cap, std::sqrt(f[i]));
+    detail::parallelRange(N, workers, [&](size_t lo, size_t hi) {
+        for (size_t i = lo; i < hi; ++i)
+            if (!mask[i])
+                distOut[i] = std::min(cap, std::sqrt(f[i]));
+    });
 
     if (r != 1.0f) {
         std::vector<float> sharp(N);
         runSharp(sharp.data());
         float invR = 1.0f - r;
-        for (size_t i = 0; i < N; ++i)
-            distOut[i] = std::max(0.0f, sharp[i] * invR + distOut[i] * r);
+        detail::parallelRange(N, workers, [&](size_t lo, size_t hi) {
+            for (size_t i = lo; i < hi; ++i)
+                distOut[i] = std::max(0.0f, sharp[i] * invR + distOut[i] * r);
+        });
     }
 }
 

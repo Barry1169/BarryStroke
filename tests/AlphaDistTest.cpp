@@ -294,6 +294,23 @@ int main()
                       (double) k, 1e-6))
                 oneEach = false;
         check("threaded: distance increases 1 per diagonal step", oneEach);
+
+        // Exact band boundaries. With `cap` = 40 the halo is 41 rows, so a
+        // distance reaches at most 40 rows. Verify a column of values that
+        // straddles several band seams, walking away from the top edge of the
+        // shape: row 60+k must read exactly k+1 for k = 0..30, including rows
+        // that fall in different bands (BH/workers boundaries).
+        // The shape starts at y = 60, so at row 60+k the distance is k+1
+        // (measured vertically, and no closer boundary exists in that column).
+        bool acrossSeams = true;
+        for (int k = 0; k <= 30; ++k) {
+            const int y = 60 + k;
+            const int x = BW / 2;              // clear of the punched hole
+            const double expect = (double) (k + 1);
+            if (!near((double) threaded[(size_t) y * BW + x], expect, 1e-6))
+                acrossSeams = false;
+        }
+        check("threaded: values correct across band seams", acrossSeams);
     }
 
     // ---- empty input: no crash, no output ----
