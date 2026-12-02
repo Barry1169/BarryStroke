@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.15)
-project(BarryStroke LANGUAGES CXX)
+# The version lives here and only here. It is passed to the compiler so the
+# plugin reports the same number to the host that the release tag says, and the
+# release workflow checks the tag against it before publishing.
+project(BarryStroke VERSION 2.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -80,6 +83,13 @@ if(EXISTS "${OFX_SDK_DIR}/include/ofxImageEffect.h")
   target_include_directories(BarryStroke PRIVATE "${OFX_SDK_DIR}/include")
 
   target_link_libraries(BarryStroke PRIVATE Threads::Threads)
+
+  # The host shows this version in its "about plug-in" panel, and it is the only
+  # way to tell two installed builds apart. Before this it was hard-coded to 1.0,
+  # so a plugin with a year of fixes looked identical to the first release.
+  target_compile_definitions(BarryStroke PRIVATE
+      BARRYSTROKE_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+      BARRYSTROKE_VERSION_MINOR=${PROJECT_VERSION_MINOR})
 
   # Name the file BarryStroke.ofx instead of libBarryStroke.dll.
   set_target_properties(BarryStroke PROPERTIES PREFIX "" SUFFIX ".ofx")

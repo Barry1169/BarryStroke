@@ -16,11 +16,26 @@ Drop it onto any transparent PNG, graphic, or alpha node and it automatically ou
 
 ## Install (Windows)
 
-1. Download `BarryStroke_Setup.exe` from the [Releases](../../releases) page.
-2. Run `BarryStroke_Setup.exe` (accept the Administrator prompt).
+Current version: **2.0.0**
+
+1. Download `BarryStroke-2.0.0-Windows.zip` from the [Releases](../../releases) page.
+2. Unzip it and copy the `BarryStroke.ofx.bundle` folder into the shared OFX folder:
+
+   ```
+   C:\Program Files\Common Files\OFX\Plugins
+   ```
+
+   (Accept the Administrator prompt — that folder is protected.)
 3. Restart DaVinci Resolve — **BarryStroke** appears under **Effects → Open FX → BarryOFXPlugin**.
+4. To confirm you have this build and not an older one, check the plug-in's version
+   in Resolve. It should read **2.0**.
 
 *(No C++, Python, or Visual Studio required — the C++ runtime is statically linked.)*
+
+Releases up to and including v1.0.0 were a `BarryStroke_Setup.exe`. From 2.0.0 the
+release is a zip of the bundle, which is the same thing the installer was putting
+in that folder. If you still have an old install in place, delete the old
+`BarryStroke.ofx.bundle` folder before copying the new one in.
 
 ## Parameters
 
