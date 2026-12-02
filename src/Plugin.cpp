@@ -9,6 +9,15 @@
 //   Stroke.h AlphaDist.h   pure maths, no OpenFX types
 #include <cstdio>
 #include <cstring>
+// The version is defined by CMakeLists.txt (project(VERSION ...)) and passed in
+// by the build. The fallback keeps a hand compile - g++ src/*.cpp, no CMake -
+// working; it must match CMakeLists.txt.
+#ifndef BARRYSTROKE_VERSION_MAJOR
+#define BARRYSTROKE_VERSION_MAJOR 2
+#endif
+#ifndef BARRYSTROKE_VERSION_MINOR
+#define BARRYSTROKE_VERSION_MINOR 0
+#endif
 #include "Host.h"
 #include "Inspector.h"
 #include "Render.h"
@@ -157,8 +166,8 @@ static OfxPlugin gPlugin =
     kOfxImageEffectPluginApi,           // pluginApi
     kOfxImageEffectPluginApiVersion,    // apiVersion
     "com.BarryOFXPlugin.BarryStroke",   // pluginIdentifier: unique, no spaces
-    1,                                  // pluginVersionMajor
-    0,                                  // pluginVersionMinor
+    BARRYSTROKE_VERSION_MAJOR,          // pluginVersionMajor (from CMakeLists.txt)
+    BARRYSTROKE_VERSION_MINOR,          // pluginVersionMinor
     setHostFunc,                        // setHost
     pluginMain                          // mainEntry
 };

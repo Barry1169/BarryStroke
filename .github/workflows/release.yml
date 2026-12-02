@@ -1,0 +1,196 @@
+name: release
+
+# Publishing is driven by a tag push, so the tag is the single announcement that
+# a build is shippable. Nothing here runs on ordinary commits.
+#
+#   git tag -a v2.0.0 -m "BarryStroke 2.0.0" && git push origin v2.0.0
+#
+# The workflow refuses to publish when the tag and CMakeLists.txt disagree,
+# because the version in the .ofx is what the host shows the user: a wrong
+# number there is how v1.0.0 ended up indistinguishable from a year of fixes.
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish (for example v2.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Guard: the tag must match the version compiled into the plugin.
+  # ---------------------------------------------------------------------------
+  check-version:
+    name: Tag matches CMakeLists.txt
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # workflow_dispatch supplies the tag as an input; push supplies it in
+          # the ref. Fall back so both paths read the same variable.
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Compare the tag with project(VERSION ...)
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          if [ -z "$tag" ]; then
+            echo "No tag could be determined" >&2
+            exit 1
+          fi
+
+          # project(BarryStroke VERSION 2.0.0 LANGUAGES CXX) -> 2.0.0
+          declared="$(sed -nE 's/^[[:space:]]*project\([^)]*VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt | head -1)"
+          if [ -z "$declared" ]; then
+            echo "Could not read project(VERSION ...) from CMakeLists.txt" >&2
+            exit 1
+          fi
+
+          want="${tag#v}"
+          echo "tag=$tag declared=$declared"
+          if [ "$want" != "$declared" ]; then
+            echo "::error::Tag $tag does not match CMakeLists.txt version $declared." >&2
+            echo "Either fix the tag or bump project(VERSION ...) - the plugin reports that number to the host." >&2
+            exit 1
+          fi
+
+          echo "version=$want" >> "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------------------
+  # The real Windows .ofx. Cross-compiling is not an option (MSVC ABI, the
+  # static C++ runtime), so this runs on windows-latest exactly like a local
+  # build would.
+  # ---------------------------------------------------------------------------
+  build-windows:
+    name: Build Windows .ofx
+    needs: check-version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Checkout OpenFX SDK (OFX_Release_1.5.1)
+        uses: actions/checkout@v4
+        with:
+          repository: AcademySoftwareFoundation/openfx
+          ref: OFX_Release_1.5.1
+          path: ofx-sdk
+
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DOFX_SDK_DIR="${{ github.workspace }}/ofx-sdk"
+          -DBARRYSTROKE_BUILD_TESTS=OFF
+
+      - name: Build Release
+        run: cmake --build build --config Release
+
+      # The maths tests are cheap and this is the last gate before publishing,
+      # so run them too rather than trusting that nothing regressed since CI.
+      - name: Run maths tests
+        run: |
+          cmake -S . -B testbuild -DBARRYSTROKE_BUILD_TESTS=ON
+          cmake --build testbuild --config Release --target AlphaDistTest StrokeTest
+          ctest --test-dir testbuild -C Release --output-on-failure
+
+      # A bundle is the layout Resolve expects, and it is what the users of the
+      # installer-free download need to drop into their OFX folder.
+      - name: Assemble the .ofx bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          ofx="$(find build -name 'BarryStroke.ofx' -type f | head -1)"
+          if [ -z "$ofx" ]; then
+            echo "No BarryStroke.ofx was produced" >&2
+            exit 1
+          fi
+          echo "built: $ofx ($(stat -c%s "$ofx") bytes)"
+
+          bundle="BarryStroke.ofx.bundle"
+          mkdir -p "$bundle/Contents/Win64"
+          cp "$ofx" "$bundle/Contents/Win64/"
+
+          # Written with printf rather than a heredoc: heredocs inside a YAML
+          # block scalar depend on the indentation surviving, and getting that
+          # wrong is silent. Version comes from the tag guard above.
+          out="$bundle/Contents/Info.plist"
+          printf '%s\n' \
+            '<?xml version="1.0" encoding="UTF-8"?>' \
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+            '<plist version="1.0">' \
+            '<dict>' \
+            '    <key>CFBundleIdentifier</key>' \
+            '    <string>com.BarryOFXPlugin.BarryStroke</string>' \
+            '    <key>CFBundleName</key>' \
+            '    <string>BarryStroke</string>' \
+            "    <key>CFBundleVersion</key>" \
+            "    <string>${{ needs.check-version.outputs.version }}</string>" \
+            '</dict>' \
+            '</plist>' > "$out"
+          cat "$out"
+
+      - name: Zip the bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          # -r keeps the bundle directory itself as the top-level entry, so the
+          # zip unzips straight into an OFX Plugins folder.
+          7z a -tzip "BarryStroke-${{ needs.check-version.outputs.version }}-Windows.zip" \
+            BarryStroke.ofx.bundle
+          ls -l *.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BarryStroke-Windows
+          path: BarryStroke-${{ needs.check-version.outputs.version }}-Windows.zip
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # Publish. Re-running on an existing tag updates the release instead of
+  # failing, so a broken build can be replaced without deleting the tag.
+  # ---------------------------------------------------------------------------
+  publish:
+    name: Publish release
+    needs: [check-version, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: BarryStroke-Windows
+          path: dist
+
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          asset="dist/BarryStroke-${VERSION}-Windows.zip"
+          ls -l "$asset"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag exists; replacing the asset"
+            gh release upload "$tag" "$asset" --clobber
+          else
+            gh release create "$tag" "$asset" \
+              --title "BarryStroke ${VERSION}" \
+              --generate-notes
+          fi
