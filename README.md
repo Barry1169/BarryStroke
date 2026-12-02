@@ -41,7 +41,7 @@ slider range still works.
 | Stroke opacity (%) | 100 | 0–100 | Overall transparency of the stroke. |
 | Feather (%) | 0 | 0–100 (slider 0–20) | Softness of the stroke's edge. The effective minimum is one pixel. |
 | Roundness (%) | 0 | 0–100 (slider 0–55) | 0 keeps sharp corners; higher values round them off with a circular arc. See the note below. |
-| Round the image too | Off | On / Off | Cuts the picture itself to the rounded outline instead of only rounding the stroke. See the note below. |
+| Round the image too | Off | On / Off (shown above Roundness 0) | Cuts the picture itself to the rounded outline instead of only rounding the stroke. See the note below. |
 | Blend mode | Normal | Normal / Add / Screen / Multiply / Overlay | How the stroke combines with the picture underneath. |
 
 ### Style
@@ -113,8 +113,11 @@ becomes transparent, so the effect can sit over another layer.
 Two things follow from that:
 
 - The switch does nothing on its own: Roundness decides where the new edge
-  goes, and the switch decides whether the picture is cut to it. At Roundness 0
-  there is no rounded outline, so the switch has no visible effect.
+  goes, and the switch decides whether the picture is cut to it. Because of
+  that, **the switch is only shown while Roundness is above 0** — a tick that
+  can be flipped with no visible result would just look broken. Whatever you set
+  it to is kept, so turning Roundness back up brings the switch back as you left
+  it.
 - The cut edge is antialiased over one pixel and never grows beyond the input,
   so a rounded picture cannot pick up a halo or bleed past its original bounds.
 

@@ -90,6 +90,15 @@ int readInt(OfxParamSetHandle ps, const char *name, int def)
     return v;
 }
 
+double readDouble(OfxParamSetHandle ps, const char *name, double def)
+{
+    OfxParamHandle h = nullptr;
+    double v = def;
+    if (gParamHost->paramGetHandle(ps, name, &h, nullptr) == kOfxStatOK && h)
+        gParamHost->paramGetValueAtTime(h, 0.0, &v);
+    return v;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -114,6 +123,7 @@ struct UiState {
     bool isDashed;
     bool isGradient;
     bool glowOn;
+    bool rounding;
 };
 
 struct Rule {
@@ -130,6 +140,10 @@ const Rule kRules[] = {
     { "gradAngle",     [](const UiState &s) { return s.isGradient; } },
     { "glowSize",      [](const UiState &s) { return s.glowOn; } },
     { "glowIntensity", [](const UiState &s) { return s.glowOn; } },
+    // "Round the image too" does nothing until there is a rounded outline to
+    // cut to, so it stays hidden while Roundness is 0. A tick that can be
+    // switched on with no visible effect reads as a broken control.
+    { "roundImage",    [](const UiState &s) { return s.rounding; } },
 };
 
 UiState readUiState(OfxParamSetHandle ps)
@@ -138,6 +152,7 @@ UiState readUiState(OfxParamSetHandle ps)
     s.isDashed   = readInt(ps, "strokeStyle", 0) != 0;
     s.isGradient = readInt(ps, "colorMode",   0) == 1;
     s.glowOn     = readInt(ps, "glowOn",      0) != 0;
+    s.rounding   = readDouble(ps, "roundness", 0.0) > 0.0;
     return s;
 }
 
@@ -167,7 +182,8 @@ void syncVisibility(OfxParamSetHandle paramSet, const void *instKey)
     std::string sig = std::to_string((unsigned long long)(size_t) instKey) + "|"
                     + (s.isDashed ? "D" : "d")
                     + (s.isGradient ? "G" : "g")
-                    + (s.glowOn ? "L" : "l");
+                    + (s.glowOn ? "L" : "l")
+                    + (s.rounding ? "R" : "r");
     if (sig == gVisSig)
         return;
     gVisSig = sig;
@@ -213,7 +229,7 @@ OfxStatus describeInContext(OfxImageEffectHandle effect, OfxPropertySetHandle /*
     // Rounding the stroke is not rounding the picture. Off by default so the
     // effect still only draws on top of the input; on, the picture itself is
     // cut to the same rounded outline.
-    defineBool  (ps, "roundImage",    "Round the image too", 0, "strokeGroup", false);
+    defineBool  (ps, "roundImage",    "Round the image too", 0, "strokeGroup", true);
     defineChoice(ps, "blendMode",     "Blend mode", { "Normal", "Add", "Screen", "Multiply", "Overlay" }, 0, false, "strokeGroup");
 
     // ---- Style (Solid / Dashed) -----------------------------------------
