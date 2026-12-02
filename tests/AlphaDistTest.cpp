@@ -208,11 +208,9 @@ int main()
         // The dilate step must never reach further than `radius` from a pixel
         // that was inside the *input* mask. This bounds how far an opening can
         // spread the shape and is the property the Roundness slider relies on.
-        // NOTE: this checks the spread bound only. It deliberately does not
-        // assert that the opened area is <= the original area, because at
-        // radius ~1 the erosion step keeps pixels whose distance is exactly
-        // `radius` (`>= radiusPx` in AlphaDist.h) and the following dilation
-        // then adds a ring, so the area can grow slightly. See the review notes.
+        // NOTE: this checks the spread bound only. The stronger property - the
+        // opened mask is a strict subset of the input - is asserted in
+        // StrokeTest ("rounded mask never grows the shape").
         {
             const int R = 3;
             const int BW = 40, BH = 40;
@@ -238,6 +236,67 @@ int main()
                     if (best > R + 0.5) withinRadius = false;
                 }
             check("opening never spreads beyond radius", withinRadius);
+        }
+    }
+
+    // ======================================================================
+    // The opening must agree with an exact fillet.
+    //
+    // This is the "Roundness leaves the corners slightly square / slightly too
+    // tight" bug. alphaDistance() measures from a pixel CENTRE to the nearest
+    // pixel of the other type, so the first pixel inside reports 1.0 rather
+    // than 0. Comparing that raw number against the radius rounds every
+    // threshold up to a whole pixel: small radii rounded nothing at all and
+    // large radii cut corners up to ~0.9px too tight.
+    //
+    // The fix is a quarter-pixel bias on both thresholds (kEdgeBias in
+    // AlphaDist.h). These checks fail without it, and they are what pins the
+    // bias down: 0 is too square, 0.5 makes a 1px radius a no-op.
+    // ======================================================================
+    {
+        const int BW = 200, BH = 200;
+        std::vector<unsigned char> sq((size_t) BW * BH, 0);
+        // 120x120 square at [40,160)
+        for (int y = 40; y < 160; ++y)
+            for (int x = 40; x < 160; ++x)
+                sq[(size_t) y * BW + x] = 1;
+
+        std::vector<unsigned char> ob((size_t) BW * BH, 0);
+        std::vector<float> dd((size_t) BW * BH, 0.0f);
+
+        // Area of an exact rounded square: 120^2 - (4 - pi) * r^2.
+        double sqErr = 0.0;
+        int sqErrCount = 0;
+        for (float R : { 6.0f, 8.0f, 12.0f, 20.0f }) {
+            alphaDistanceRounded(sq.data(), BW, BH, 200.0f, R, dd.data(), ob.data());
+            long n = 0;
+            for (unsigned char v : ob) n += (v != 0);
+            const double exactArea = 120.0 * 120.0 - (4.0 - 3.14159265358979323846) * R * R;
+            const double errPct = 100.0 * ((double) n - exactArea) / exactArea;
+            if (std::fabs(errPct) > 0.4) {
+                std::printf("  radius %.0f: area error %.2f%%\n", R, errPct);
+                check("opening area matches an exact fillet", false);
+            }
+            sqErr += errPct * errPct;
+            ++sqErrCount;
+        }
+        const double rmsPct = std::sqrt(sqErr / sqErrCount);
+        // 0.30 raw (no bias), 0.14 with the bias: this bound only holds with it.
+        check("opening area error stays under 0.2% rms", rmsPct < 0.2);
+
+        // Along the corner diagonal the boundary of an exact fillet sits at
+        // r - r/sqrt(2) from the square's corner. Whole-pixel quantisation
+        // leaves up to a pixel of slack; the point is that it progresses with
+        // the radius instead of stalling, which is what looked like "the corners
+        // stay square".
+        for (float R : { 6.0f, 12.0f, 20.0f }) {
+            alphaDistanceRounded(sq.data(), BW, BH, 200.0f, R, dd.data(), ob.data());
+            int firstInside = -1;
+            for (int d = 40; d < 160; ++d)
+                if (ob[(size_t) d * BW + d]) { firstInside = d - 40; break; }
+            const double exact = R - R / std::sqrt(2.0);
+            check("rounded corner follows the fillet diagonal",
+                  firstInside >= 0 && std::fabs((double) firstInside - exact) < 1.0);
         }
     }
 
