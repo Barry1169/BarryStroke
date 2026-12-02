@@ -102,6 +102,11 @@ The slider stops at 55%, where corners on any subject smaller than the frame are
 already circular. Values above that are still accepted, so projects saved with a
 higher number keep loading.
 
+The rounded corner is quantised to the pixel grid, like every other edge in the
+render. It follows a true circular arc to within about half a pixel at radius 6px
+and above; below that the arc is only a pixel or two across, so it reads as a
+slightly softened corner rather than a visible curve.
+
 ### Rounding the image itself
 
 By default Roundness shapes the **stroke only** — the picture inside is passed
