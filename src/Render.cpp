@@ -137,7 +137,24 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                     // No alpha edge in view: if fully opaque (JPEG/MP4/video), stroke the frame border.
                     if (anyIn && anyOut) {
                         dist.assign((size_t) ew * (size_t) eh, 0.0f);
-                        float radiusPx = (float)((fp.roundness / 100.0) * (ext[1] / 100.0) * 0.25 * rscale[0]);
+                        // Corner radius of the opening, in pixels.
+                        //
+                        // Roundness is a percentage of the frame height, and
+                        // 100% means a radius of a quarter of the height (like
+                        // Figma's radius-as-% on the shorter side). So this is
+                        // simply (roundness/100) * ext[1] * 0.25.
+                        //
+                        // It used to read (roundness/100) * (ext[1]/100) * 0.25,
+                        // dividing by 100 twice, which capped the radius at
+                        // 0.25% of the frame height: 2.7px at 1080p, 10.8px at 4K.
+                        // Because alphaDistanceRounded() ignores a radius of
+                        // half a pixel or less, the control did nothing at all
+                        // below 18.5% at 1080p (9.3% at UHD, 4.6% at 8K) and was
+                        // barely visible above it.
+                        //
+                        // ext[1] is in canonical units, so rscale maps it to the
+                        // pixels actually being rendered (proxy modes included).
+                        float radiusPx = (float)((fp.roundness / 100.0) * ext[1] * 0.25 * rscale[0]);
                         alphaDistanceRounded(mask.data(), ew, eh, (float) (maxDistPx + 1.0), radiusPx, dist.data(), mask.data());
                         haveDist = true;
                     } else if (anyIn && !anyOut) {
