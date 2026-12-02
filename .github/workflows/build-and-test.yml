@@ -24,11 +24,21 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -DBARRYSTROKE_BUILD_TESTS=ON
 
-      - name: Build tests
+      - name: Build tests (Release)
         run: cmake --build build --config Release --target AlphaDistTest StrokeTest
 
-      - name: Run tests
-        run: ctest --test-dir build --build-config Release --output-on-failure
+      - name: Run tests (Release)
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      # Also run the Debug configuration. The two configurations take different
+      # compiler paths (iterator debugging, assertions) and the local Windows
+      # instructions build Debug by default, so a Debug-only failure would
+      # otherwise never be seen here.
+      - name: Build tests (Debug)
+        run: cmake --build build --config Debug --target AlphaDistTest StrokeTest
+
+      - name: Run tests (Debug)
+        run: ctest --test-dir build -C Debug --output-on-failure
 
   # Builds the actual .ofx against a pinned OpenFX SDK. This is the job that
   # catches "it only compiles on the author's machine" problems.

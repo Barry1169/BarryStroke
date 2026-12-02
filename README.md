@@ -124,13 +124,20 @@ types, so the tests need no SDK, no Resolve and no Windows:
 
 ```bat
 cmake -S . -B build
-cmake --build build
-ctest --test-dir build --output-on-failure
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
 ```
 
 Two suites run: `AlphaDistTest` (the distance fields) and `StrokeTest` (the
 stroke band, blend maths and the exact call path the renderer uses). Pass
 `-DBARRYSTROKE_BUILD_TESTS=OFF` to skip them.
+
+**A note on `-C`.** Visual Studio and Xcode are multi-config generators: the
+test executables go into a per-configuration folder such as `build\Release`,
+so CTest has to be told which one with `-C <config>`. If you omit it you get
+"Test not available without configuration". Makefiles and Ninja are
+single-config and ignore `-C`, so the same command works there. Always pass
+`--config`/`-C` on Windows and the two stay in step.
 
 ## Debugging
 
