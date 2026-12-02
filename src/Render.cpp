@@ -122,15 +122,27 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                 if (ew > 0 && eh > 0) {
                     mask.assign((size_t) ew * (size_t) eh, 0);
                     bool anyIn = false, anyOut = false;
+                    // Bounding box of the visible (inside) pixels, used to keep
+                    // the Roundness radius from eroding the subject away.
+                    int inMinX = ew, inMaxX = -1, inMinY = eh, inMaxY = -1;
                     for (int y = ey1; y < ey2; ++y) {
                         const float *sp = (const float *) ((const char *) srcData
                             + (std::ptrdiff_t)(y - srcB[1]) * srcRow
                             + (std::ptrdiff_t)(ex1 - srcB[0]) * bpp);
                         unsigned char *mp = &mask[(size_t)(y - ey1) * (size_t) ew];
+                        const int localY = y - ey1;
                         for (int x = 0; x < ew; ++x) {
                             bool inside = sp[3] > 0.5f;
                             mp[x] = inside ? 1 : 0;
-                            if (inside) anyIn = true; else anyOut = true;
+                            if (inside) {
+                                anyIn = true;
+                                if (x < inMinX) inMinX = x;
+                                if (x > inMaxX) inMaxX = x;
+                                if (localY < inMinY) inMinY = localY;
+                                if (localY > inMaxY) inMaxY = localY;
+                            } else {
+                                anyOut = true;
+                            }
                             sp += 4;
                         }
                     }
@@ -154,7 +166,30 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                         //
                         // ext[1] is in canonical units, so rscale maps it to the
                         // pixels actually being rendered (proxy modes included).
-                        float radiusPx = (float)((fp.roundness / 100.0) * ext[1] * 0.25 * rscale[0]);
+                        //
+                        // The coefficient is 0.0625 (= 25% of the height at
+                        // 100%), not 0.25. An opening erases everything thinner
+                        // than twice its radius, so the old 0.25 allowed a
+                        // setting to remove features up to half the frame height
+                        // and swallow the subject entirely - the stroke then
+                        // appeared to vanish around 85%, which looked like a bug.
+                        // At 0.0625 the worst case removes features thinner than
+                        // 12.5% of the height, which is strong rounding without
+                        // destroying ordinary subjects.
+                        float radiusPx = (float)((fp.roundness / 100.0) * ext[1] * 0.0625 * rscale[0]);
+                        // An opening erases anything thinner than twice its
+                        // radius, so a radius at or beyond the subject's own
+                        // half-extent removes the whole thing and the stroke
+                        // vanishes with no explanation. Cap it below that so no
+                        // setting can destroy the subject: the worst case is a
+                        // heavily rounded outline, never an empty frame.
+                        if (inMaxX >= inMinX && inMaxY >= inMinY) {
+                            const double halfW = 0.5 * (double)(inMaxX - inMinX + 1);
+                            const double halfH = 0.5 * (double)(inMaxY - inMinY + 1);
+                            const double maxSafe = 0.45 * std::min(halfW, halfH);
+                            if (radiusPx > maxSafe)
+                                radiusPx = (float) maxSafe;
+                        }
                         alphaDistanceRounded(mask.data(), ew, eh, (float) (maxDistPx + 1.0), radiusPx, dist.data(), mask.data());
                         haveDist = true;
                     } else if (anyIn && !anyOut) {

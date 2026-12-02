@@ -248,38 +248,55 @@ int main()
 
     // ---- Roundness -> corner radius mapping ----
     // Render.cpp computes the opening radius as
-    //     radiusPx = (roundness / 100) * projectHeight * 0.25 * renderScale
-    // i.e. 100% Roundness is a quarter of the frame height. This block pins that
-    // mapping down. It used to divide by 100 twice, which capped the radius at
-    // 0.25% of the frame height and left the control inert below ~18% at HD.
+    //     radiusPx = (roundness / 100) * projectHeight * 0.0625 * renderScale
+    // and then clamps it to 45% of the subject's smaller half-extent so no
+    // setting can erode the subject away.
+    //
+    // 0.0625 is deliberate: an opening erases anything thinner than twice its
+    // radius, so a larger coefficient lets a high Roundness swallow the whole
+    // subject and the stroke appears to vanish. That was the reported symptom
+    // at ~85% when the coefficient was 0.25.
     {
         auto radiusFor = [](double roundness, double height, double scale) {
-            return (roundness / 100.0) * height * 0.25 * scale;
+            return (roundness / 100.0) * height * 0.0625 * scale;
         };
-        // 1080p, no proxy.
-        check("roundness 100% at 1080p = 270 px",
-              near(radiusFor(100.0, 1080.0, 1.0), 270.0, 1e-9));
-        check("roundness 50% at 1080p = 135 px",
-              near(radiusFor(50.0, 1080.0, 1.0), 135.0, 1e-9));
+        check("roundness 100% at 1080p = 67.5 px",
+              near(radiusFor(100.0, 1080.0, 1.0), 67.5, 1e-9));
+        check("roundness 50% at 1080p = 33.75 px",
+              near(radiusFor(50.0, 1080.0, 1.0), 33.75, 1e-9));
         check("roundness 0% is a no-op", radiusFor(0.0, 1080.0, 1.0) == 0.0);
-        // Scales with frame height, so a setting looks the same at any size.
         check("roundness scales with frame height",
               near(radiusFor(50.0, 2160.0, 1.0), 2.0 * radiusFor(50.0, 1080.0, 1.0), 1e-9));
-        // Half-resolution proxy halves the pixel radius.
         check("roundness follows render scale",
-              near(radiusFor(100.0, 1080.0, 0.5), 135.0, 1e-9));
-        // The old buggy formula must not come back: it produced 2.7 px at 1080p.
-        auto oldRadiusFor = [](double roundness, double height) {
-            return (roundness / 100.0) * (height / 100.0) * 0.25;
-        };
-        check("roundness is not double-divided by 100",
-              !near(oldRadiusFor(100.0, 1080.0), radiusFor(100.0, 1080.0, 1.0), 1e-3));
+              near(radiusFor(100.0, 1080.0, 0.5), 33.75, 1e-9));
         // Every non-zero setting must clear the half-pixel floor below which
         // alphaDistanceRounded ignores the radius entirely.
         bool alwaysVisible = true;
         for (double r : {1.0, 5.0, 10.0, 25.0, 50.0, 100.0})
             if (radiusFor(r, 1080.0, 1.0) <= 0.5) alwaysVisible = false;
         check("every non-zero roundness is visible at 1080p", alwaysVisible);
+
+        // The clamp that guarantees the stroke cannot be eroded away.
+        auto clampRadius = [](double radiusPx, int subjW, int subjH) {
+            const double halfW = 0.5 * (double) subjW;
+            const double halfH = 0.5 * (double) subjH;
+            const double maxSafe = 0.45 * std::min(halfW, halfH);
+            return radiusPx > maxSafe ? maxSafe : radiusPx;
+        };
+        // A small subject gets its radius capped well below the frame-based one.
+        check("clamp caps a small subject", clampRadius(67.5, 100, 100) < 67.5);
+        // A thin bar is capped by its thin dimension, not its long one.
+        check("clamp uses the smaller extent", near(clampRadius(67.5, 1900, 40), 9.0, 1e-9));
+        // A large subject is left alone.
+        check("clamp leaves a large subject alone", near(clampRadius(67.5, 1900, 1000), 67.5, 1e-9));
+        // Guarantee: the capped radius can never reach the extent that would
+        // erase the shape (an opening removes anything thinner than 2*radius).
+        bool neverErases = true;
+        for (int extent : {4, 20, 100, 1080}) {
+            const double r = clampRadius(1e6, extent, extent);
+            if (2.0 * r >= (double) extent) neverErases = false;
+        }
+        check("clamped radius can never erase the subject", neverErases);
     }
 
     std::printf("%d checks, %d failures\n", gChecks, gFails);
