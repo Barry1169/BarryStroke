@@ -210,6 +210,10 @@ OfxStatus describeInContext(OfxImageEffectHandle effect, OfxPropertySetHandle /*
     // headroom exists only so old projects that stored larger values keep
     // loading rather than snapping.
     defineDouble(ps, "roundness",     "Roundness (%)", 0.0, 0.0, 100.0, 0.0, 55.0, "strokeGroup", false);
+    // Rounding the stroke is not rounding the picture. Off by default so the
+    // effect still only draws on top of the input; on, the picture itself is
+    // cut to the same rounded outline.
+    defineBool  (ps, "roundImage",    "Round the image too", 0, "strokeGroup", false);
     defineChoice(ps, "blendMode",     "Blend mode", { "Normal", "Add", "Screen", "Multiply", "Overlay" }, 0, false, "strokeGroup");
 
     // ---- Style (Solid / Dashed) -----------------------------------------

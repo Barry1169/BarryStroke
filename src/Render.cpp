@@ -111,8 +111,16 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
             static thread_local std::vector<float> dist;
             int ex1 = x1, ey1 = y1, ew = 0;
             bool haveDist = false;
-            if (bpp == 16 && band > 0.0 && x2 > x1 && y2 > y1) {
-                const int margin = (int) std::ceil(maxDistPx) + 2;
+            bool haveClip = false;
+            // Corner radius of the opening, in pixels, before the subject clamp.
+            // Computed here because the region has to be widened by it too: the
+            // dilation reaches `radius` outside the eroded shape, which can be
+            // further out than the stroke does.
+            const float radiusBase = (float)((fp.roundness / 100.0) * ext[1] * 0.0625 * rscale[0]);
+            if (bpp == 16 && (band > 0.0 || fp.roundImage) && x2 > x1 && y2 > y1) {
+                int margin = (int) std::ceil(maxDistPx) + 2;
+                if (fp.roundImage && radiusBase > 0.5f)
+                    margin += (int) std::ceil(radiusBase) + 2;
                 ex1 = std::max(srcB[0], x1 - margin);
                 ey1 = std::max(srcB[1], y1 - margin);
                 int ex2 = std::min(srcB[2], x2 + margin);
@@ -122,9 +130,12 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                 if (ew > 0 && eh > 0) {
                     mask.assign((size_t) ew * (size_t) eh, 0);
                     bool anyIn = false, anyOut = false;
-                    // Bounding box of the visible (inside) pixels, used to keep
-                    // the Roundness radius from eroding the subject away.
-                    int inMinX = ew, inMaxX = -1, inMinY = eh, inMaxY = -1;
+                    // Bounding box of the visible (inside) pixels IN THE RENDER
+                    // WINDOW, used to keep the Roundness radius from eroding the
+                    // subject away. The window bounds it, not the widened region:
+                    // widening must not quietly loosen the clamp.
+                    const int winW = x2 - x1, winH = y2 - y1;
+                    int inMinX = winW, inMaxX = -1, inMinY = winH, inMaxY = -1;
                     for (int y = ey1; y < ey2; ++y) {
                         const float *sp = (const float *) ((const char *) srcData
                             + (std::ptrdiff_t)(y - srcB[1]) * srcRow
@@ -136,15 +147,29 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                             mp[x] = inside ? 1 : 0;
                             if (inside) {
                                 anyIn = true;
-                                if (x < inMinX) inMinX = x;
-                                if (x > inMaxX) inMaxX = x;
-                                if (localY < inMinY) inMinY = localY;
-                                if (localY > inMaxY) inMaxY = localY;
+                                // Position relative to the render window.
+                                const int wx = ex1 + x - x1, wy = ey1 + localY - y1;
+                                if (wx >= 0 && wx < winW) {
+                                    if (wx < inMinX) inMinX = wx;
+                                    if (wx > inMaxX) inMaxX = wx;
+                                }
+                                if (wy >= 0 && wy < winH) {
+                                    if (wy < inMinY) inMinY = wy;
+                                    if (wy > inMaxY) inMaxY = wy;
+                                }
                             } else {
                                 anyOut = true;
                             }
                             sp += 4;
                         }
+                    }
+                    float radiusPx = radiusBase;
+                    if (inMaxX >= inMinX && inMaxY >= inMinY) {
+                        const double halfW = 0.5 * (double)(inMaxX - inMinX + 1);
+                        const double halfH = 0.5 * (double)(inMaxY - inMinY + 1);
+                        const double maxSafe = 0.45 * std::min(halfW, halfH);
+                        if (radiusPx > maxSafe)
+                            radiusPx = (float) maxSafe;
                     }
                     // No alpha edge in view: if fully opaque (JPEG/MP4/video), stroke the frame border.
                     if (anyIn && anyOut) {
@@ -176,39 +201,53 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                         // At 0.0625 the worst case removes features thinner than
                         // 12.5% of the height, which is strong rounding without
                         // destroying ordinary subjects.
-                        float radiusPx = (float)((fp.roundness / 100.0) * ext[1] * 0.0625 * rscale[0]);
-                        // An opening erases anything thinner than twice its
-                        // radius, so a radius at or beyond the subject's own
-                        // half-extent removes the whole thing and the stroke
-                        // vanishes with no explanation. Cap it below that so no
-                        // setting can destroy the subject: the worst case is a
-                        // heavily rounded outline, never an empty frame.
-                        if (inMaxX >= inMinX && inMaxY >= inMinY) {
-                            const double halfW = 0.5 * (double)(inMaxX - inMinX + 1);
-                            const double halfH = 0.5 * (double)(inMaxY - inMinY + 1);
-                            const double maxSafe = 0.45 * std::min(halfW, halfH);
-                            if (radiusPx > maxSafe)
-                                radiusPx = (float) maxSafe;
-                        }
+                        //
+                        // The radius was capped at 45% of the subject's smaller
+                        // half-extent a moment ago: an opening erases anything
+                        // thinner than twice its radius, so a radius at or
+                        // beyond that half-extent removes the whole subject and
+                        // the stroke vanishes with no explanation. The worst
+                        // case is now a heavily rounded outline, never an empty
+                        // frame.
                         alphaDistanceRounded(mask.data(), ew, eh, (float) (maxDistPx + 1.0), radiusPx, dist.data(), mask.data());
+                        // mask[] is now the rounded shape, so it serves both
+                        // as the stroke's reference and as the picture's cut.
+                        haveClip = fp.roundImage != 0;
                         haveDist = true;
                     } else if (anyIn && !anyOut) {
                         double padPx = (fp.strokePos == kStrokeOutside) ? (strokeW * rscale[0])
                                      : (fp.strokePos == kStrokeCenter)  ? (strokeW * 0.5 * rscale[0])
                                      : 0.0;
                         dist.assign((size_t) ew * (size_t) eh, 0.0f);
+                        // Roundness used to be ignored in this branch, because
+                        // an opening needs an outside and opaque footage has
+                        // none: the frame border is the outline, not an alpha
+                        // edge. The rectangle is rounded directly instead, so
+                        // opaque video rounds like anything else.
+                        //
+                        // Near a corner (both distances below the radius) the
+                        // distance is measured to a circular arc, otherwise it
+                        // is the plain Chebyshev distance. With a radius of 0
+                        // the second form is the whole answer, so this is
+                        // exactly the old square-cornered rectangle.
+                        const double rr = (double) radiusPx;
                         for (int y = ey1; y < ey2; ++y) {
-                            int dy = std::min(y - srcB[1], srcB[3] - 1 - y) + 1;
+                            const double ey = (double)(std::min(y - srcB[1], srcB[3] - 1 - y) + 1) - padPx;
                             float *dpRow = &dist[(size_t)(y - ey1) * (size_t) ew];
                             unsigned char *mpRow = &mask[(size_t)(y - ey1) * (size_t) ew];
                             for (int x = 0; x < ew; ++x) {
                                 int gx = ex1 + x;
-                                int dx = std::min(gx - srcB[0], srcB[2] - 1 - gx) + 1;
-                                double d = (double) std::min(dx, dy) - padPx;
+                                const double ex = (double)(std::min(gx - srcB[0], srcB[2] - 1 - gx) + 1) - padPx;
+                                double d;
+                                if (rr > 0.0 && ex < rr && ey < rr)
+                                    d = rr - std::hypot(rr - ex, rr - ey);
+                                else
+                                    d = std::min(ex, ey);
                                 mpRow[x] = (d > 0.0) ? 1 : 0;
                                 dpRow[x] = (float) std::fabs(d);
                             }
                         }
+                        haveClip = fp.roundImage != 0;
                         haveDist = true;
                     }
                 }
@@ -230,6 +269,7 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                             ? &dist[(size_t)(y - ey1) * (size_t) ew + (size_t)(x1 - ex1)] : nullptr;
                         const unsigned char *maskRow = haveDist
                             ? &mask[(size_t)(y - ey1) * (size_t) ew + (size_t)(x1 - ex1)] : nullptr;
+                        const unsigned char *clipRow = (haveDist && haveClip) ? maskRow : nullptr;
                         const double cx = 0.5 * (x1 + x2);
                         const double cy = 0.5 * (y1 + y2);
                         const double halfSpan = std::max(1.0, 0.5 * std::hypot((double)(x2 - x1), (double)(y2 - y1)));
@@ -240,6 +280,23 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                             dp[1] = sp[1];
                             dp[2] = sp[2];
                             dp[3] = sp[3];
+                            if (clipRow) {
+                                // Round the image too: drop everything outside
+                                // the rounded shape. The distance doubles as a
+                                // one-pixel coverage ramp, so the new edge is
+                                // antialiased instead of stair-stepped.
+                                const double cd = clipRow[x] ? (double) distRow[x]
+                                                             : -(double) distRow[x];
+                                const float cov = roundedCoverage(cd);
+                                if (cov <= 0.0f) {
+                                    dp[0] = dp[1] = dp[2] = dp[3] = 0.0f;
+                                } else if (cov < 1.0f) {
+                                    dp[0] *= cov;
+                                    dp[1] *= cov;
+                                    dp[2] *= cov;
+                                    dp[3] *= cov;
+                                }
+                            }
                             if (distRow && distRow[x] < (float) maxDistPx) {
                                 // Signed distance to the alpha edge: positive inside, negative outside.
                                 double sdist = (maskRow[x] ? (double) distRow[x] : -(double) distRow[x]) / rscale[0];

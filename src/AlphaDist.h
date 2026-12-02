@@ -316,18 +316,19 @@ static void alphaDistance(const unsigned char *mask, int w, int h,
     }
 }
 
-// Morphological opening (erode by radiusPx, then dilate by radiusPx) using
-// exact Euclidean distance. Produces true circular corner arcs of any radius.
-static void alphaDistanceRounded(const unsigned char *mask, int w, int h,
-                                 float maxDist, float radiusPx,
-                                 float *distOut, unsigned char *maskOut)
+// The opened mask on its own: the shape with its corners rounded by radiusPx.
+// A morphological opening (erode by radiusPx, then dilate by radiusPx) using
+// exact Euclidean distance, which produces true circular corner arcs.
+// NOTE: an opening removes anything thinner than twice the radius, so the caller
+// is responsible for keeping radiusPx below the shape's own extent.
+static void roundedMask(const unsigned char *mask, int w, int h,
+                        float radiusPx, unsigned char *maskOut)
 {
-    if (!mask || !distOut || !maskOut || w <= 0 || h <= 0)
+    if (!mask || !maskOut || w <= 0 || h <= 0)
         return;
     const size_t N = (size_t) w * h;
     if (radiusPx <= 0.5f) {
         for (size_t i = 0; i < N; ++i) maskOut[i] = mask[i];
-        alphaDistance(mask, w, h, maxDist, distOut, 0.0f);
         return;
     }
 
@@ -342,10 +343,34 @@ static void alphaDistanceRounded(const unsigned char *mask, int w, int h,
         eroded[i] = (mask[i] && tmpDist[i] >= radiusPx) ? 1 : 0;
 
     // 2. Dilate by radiusPx -> opened mask
-    alphaDistance(eroded.data(), w, h, radiusPx + maxDist + 1.0f, tmpDist.data(), 1.0f);
+    alphaDistance(eroded.data(), w, h, radiusPx * 2.0f + 1.0f, tmpDist.data(), 1.0f);
+    // The dilation is measured in whole pixels, so it can land a pixel outside
+    // the original outline on a curved edge. An opening is a subset of the
+    // input by definition, so intersect to restore that: rounding may only ever
+    // remove pixels, never add them. That keeps the picture cut from growing
+    // beyond the frame it came from.
     for (size_t i = 0; i < N; ++i)
-        maskOut[i] = (eroded[i] || tmpDist[i] <= radiusPx) ? 1 : 0;
+        maskOut[i] = (mask[i] && (eroded[i] || tmpDist[i] <= radiusPx)) ? 1 : 0;
+}
 
-    // 3. Exact Euclidean distance to the rounded boundary
+// Morphological opening plus the signed distance field to the rounded boundary.
+// Fills maskOut with the rounded shape and distOut with the distance to its edge
+// (positive inside, negative outside), which is what the stroke is drawn from.
+static void alphaDistanceRounded(const unsigned char *mask, int w, int h,
+                                 float maxDist, float radiusPx,
+                                 float *distOut, unsigned char *maskOut)
+{
+    if (!mask || !distOut || !maskOut || w <= 0 || h <= 0)
+        return;
+    if (radiusPx <= 0.5f) {
+        const size_t N = (size_t) w * h;
+        for (size_t i = 0; i < N; ++i) maskOut[i] = mask[i];
+        alphaDistance(mask, w, h, maxDist, distOut, 0.0f);
+        return;
+    }
+
+    roundedMask(mask, w, h, radiusPx, maskOut);
+
+    // Exact Euclidean distance to the rounded boundary
     alphaDistance(maskOut, w, h, maxDist, distOut, 1.0f);
 }

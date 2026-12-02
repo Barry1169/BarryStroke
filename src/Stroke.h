@@ -43,6 +43,16 @@ static inline float strokeAlpha(double sdist, double strokeW, int strokePos,
     return (float) (a * (double) opacity);
 }
 
+// Coverage of one pixel when a shape is cut out of the picture, from the signed
+// distance to the shape's rounded outline (+inside, -outside). The half-pixel
+// bias gives a one-pixel ramp at the new edge, so a rounded picture edge is
+// antialiased instead of stair-stepped. 0 = fully cut away, 1 = untouched.
+static inline float roundedCoverage(double signedDist)
+{
+    double c = 0.5 + signedDist;
+    return (float) (c <= 0.0 ? 0.0 : (c >= 1.0 ? 1.0 : c));
+}
+
 // Blend the stroke colour over one premultiplied RGBA pixel (4 floats).
 // strokeRGB is straight (not premultiplied), 3 floats. sa is 0..1.
 static inline void compositeStroke(float *dp, const float *strokeRGB, float sa)
