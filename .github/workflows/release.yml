@@ -165,12 +165,197 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
-  # Publish. Re-running on an existing tag updates the release instead of
-  # failing, so a broken build can be replaced without deleting the tag.
+  # Linux. Same source, same CMake, no code change: the OpenFX convention names
+  # the bundle's inner folder Contents/Linux-x86-64 instead of Contents/Win64,
+  # and that is the only difference.
+  #
+  # ubuntu-22.04 rather than ubuntu-latest on purpose: the .ofx links against the
+  # system libstdc++, so building on a newer distro than the user runs is the
+  # usual way to produce a plugin that complains about GLIBCXX versions.
+  # ---------------------------------------------------------------------------
+  build-linux:
+    name: Build Linux .ofx
+    needs: check-version
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Checkout OpenFX SDK (OFX_Release_1.5.1)
+        uses: actions/checkout@v4
+        with:
+          repository: AcademySoftwareFoundation/openfx
+          ref: OFX_Release_1.5.1
+          path: ofx-sdk
+
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DOFX_SDK_DIR="${{ github.workspace }}/ofx-sdk"
+          -DBARRYSTROKE_BUILD_TESTS=OFF
+
+      - name: Build Release
+        run: cmake --build build --config Release
+
+      - name: Run maths tests
+        run: |
+          cmake -S . -B testbuild -DBARRYSTROKE_BUILD_TESTS=ON
+          cmake --build testbuild --config Release --target AlphaDistTest StrokeTest
+          ctest --test-dir testbuild -C Release --output-on-failure
+
+      - name: Assemble the .ofx bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          ofx="$(find build -name 'BarryStroke.ofx' -type f | head -1)"
+          if [ -z "$ofx" ]; then
+            echo "No BarryStroke.ofx was produced" >&2
+            exit 1
+          fi
+          echo "built: $ofx"
+          file "$ofx"
+
+          bundle="BarryStroke.ofx.bundle"
+          mkdir -p "$bundle/Contents/Linux-x86-64"
+          cp "$ofx" "$bundle/Contents/Linux-x86-64/"
+
+          out="$bundle/Contents/Info.plist"
+          printf '%s\n' \
+            '<?xml version="1.0" encoding="UTF-8"?>' \
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+            '<plist version="1.0">' \
+            '<dict>' \
+            '    <key>CFBundleIdentifier</key>' \
+            '    <string>com.BarryOFXPlugin.BarryStroke</string>' \
+            '    <key>CFBundleName</key>' \
+            '    <string>BarryStroke</string>' \
+            "    <key>CFBundleVersion</key>" \
+            "    <string>${{ needs.check-version.outputs.version }}</string>" \
+            '</dict>' \
+            '</plist>' > "$out"
+          cat "$out"
+
+      # tar, not zip: a Linux user extracting a zip loses the executable bit on
+      # the .ofx, and a plugin that will not execute is a confusing bug report.
+      - name: Package as a tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -czf "BarryStroke-${{ needs.check-version.outputs.version }}-Linux-x86_64.tar.gz" \
+            BarryStroke.ofx.bundle
+          ls -l *.tar.gz
+          tar -tzf *.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BarryStroke-Linux
+          path: BarryStroke-${{ needs.check-version.outputs.version }}-Linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # macOS. Universal (arm64 + x86_64) so one download covers Intel and Apple
+  # silicon; CMake passes both -arch flags to the compiler.
+  #
+  # Untested end to end: there is no Mac in this project to check the result in
+  # Resolve. The build is the standard OFX/module path, but "it compiles" is not
+  # "it loads", and the release notes say so.
+  # ---------------------------------------------------------------------------
+  build-macos:
+    name: Build macOS .ofx
+    needs: check-version
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Checkout OpenFX SDK (OFX_Release_1.5.1)
+        uses: actions/checkout@v4
+        with:
+          repository: AcademySoftwareFoundation/openfx
+          ref: OFX_Release_1.5.1
+          path: ofx-sdk
+
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DOFX_SDK_DIR="${{ github.workspace }}/ofx-sdk"
+          -DBARRYSTROKE_BUILD_TESTS=OFF
+          "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+          -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build Release
+        run: cmake --build build --config Release
+
+      - name: Run maths tests
+        run: |
+          cmake -S . -B testbuild -DBARRYSTROKE_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build testbuild --config Release --target AlphaDistTest StrokeTest
+          ctest --test-dir testbuild -C Release --output-on-failure
+
+      - name: Assemble the .ofx bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          ofx="$(find build -name 'BarryStroke.ofx' -type f | head -1)"
+          if [ -z "$ofx" ]; then
+            echo "No BarryStroke.ofx was produced" >&2
+            exit 1
+          fi
+          echo "built: $ofx"
+          lipo -info "$ofx" || true
+
+          bundle="BarryStroke.ofx.bundle"
+          mkdir -p "$bundle/Contents/MacOS"
+          cp "$ofx" "$bundle/Contents/MacOS/"
+
+          out="$bundle/Contents/Info.plist"
+          printf '%s\n' \
+            '<?xml version="1.0" encoding="UTF-8"?>' \
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+            '<plist version="1.0">' \
+            '<dict>' \
+            '    <key>CFBundleIdentifier</key>' \
+            '    <string>com.BarryOFXPlugin.BarryStroke</string>' \
+            '    <key>CFBundleName</key>' \
+            '    <string>BarryStroke</string>' \
+            '    <key>CFBundleExecutable</key>' \
+            '    <string>BarryStroke.ofx</string>' \
+            '    <key>CFBundlePackageType</key>' \
+            '    <string>BNDL</string>' \
+            "    <key>CFBundleVersion</key>" \
+            "    <string>${{ needs.check-version.outputs.version }}</string>" \
+            '</dict>' \
+            '</plist>' > "$out"
+          cat "$out"
+
+      - name: Package as a tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          # --no-xattrs keeps macOS quarantine metadata out of the archive, which
+          # would otherwise make Gatekeeper complain for no reason.
+          COPYFILE_DISABLE=1 tar --no-xattrs \
+            -czf "BarryStroke-${{ needs.check-version.outputs.version }}-macOS-universal.tar.gz" \
+            BarryStroke.ofx.bundle
+          tar -tzf *.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BarryStroke-macOS
+          path: BarryStroke-${{ needs.check-version.outputs.version }}-macOS-universal.tar.gz
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # Publish. All three downloads attach to one release; the same tag, the same
+  # source commit, no code differences between them. Re-running updates the
+  # existing release instead of failing, so a broken build can be replaced
+  # without moving the tag.
   # ---------------------------------------------------------------------------
   publish:
     name: Publish release
-    needs: [check-version, build-windows]
+    needs: [check-version, build-windows, build-linux, build-macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -180,8 +365,8 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: BarryStroke-Windows
           path: dist
+          merge-multiple: true
 
       - name: Publish
         shell: bash
@@ -191,14 +376,67 @@ jobs:
         run: |
           set -euo pipefail
           tag="v${VERSION}"
-          asset="dist/BarryStroke-${VERSION}-Windows.zip"
-          ls -l "$asset"
+          ls -l dist
+
+          notes="$(cat <<NOTES
+          BarryStroke ${VERSION} - one source tree, one tag, three platforms. Nothing in
+          the C++ differs between these downloads: only the bundle's inner folder name
+          and the format the binary is packaged in.
+
+          | Download | Host | Verified |
+          |---|---|---|
+          | \`BarryStroke-${VERSION}-Windows.zip\` | Windows | built and tested in CI |
+          | \`BarryStroke-${VERSION}-Linux-x86_64.tar.gz\` | Linux x86-64 | built in CI, **not yet loaded in Resolve** |
+          | \`BarryStroke-${VERSION}-macOS-universal.tar.gz\` | macOS (Intel + Apple silicon) | built in CI, **not yet loaded in Resolve** |
+
+          ### Install
+
+          All three are the same thing: a \`BarryStroke.ofx.bundle\` folder. Copy it
+          into your OFX plugin folder and restart the host.
+
+          - **Windows**: \`C:\\Program Files\\Common Files\\OFX\\Plugins\`
+          - **Linux**: \`~/.OFX/Plugins\` - DaVinci Resolve on Linux does **not** load
+            third-party plugins from \`/usr/OFX/Plugins\`, it only looks here
+          - **macOS**: \`/Library/OFX/Plugins\`
+
+          On Linux and macOS extract the tarball rather than a zip so the plugin keeps
+          its executable permission:
+
+          \`\`\`sh
+          tar -xzf BarryStroke-${VERSION}-Linux-x86_64.tar.gz -C ~/.OFX/Plugins
+          \`\`\`
+
+          ### Requirements
+
+          - **Windows**: the C++ runtime is linked statically, so nothing to install
+          - **Linux**: needs the system \`libstdc++\` at least as new as the build
+            (Ubuntu 22.04-era or newer). If the plugin does not appear, that is the
+            first thing to check
+          - **macOS**: universal binary, so it runs on Intel and Apple silicon
+
+          The plugin reports version **${VERSION}** in the Inspector. If it shows
+          anything else, an older install is still in place - remove it and copy this
+          one in.
+
+          ### Building it yourself
+
+          Nothing here needs the prebuilt downloads:
+
+          \`\`\`sh
+          ./build-install.sh --user            # Linux / macOS
+          build-install.bat                    # Windows
+          \`\`\`
+          NOTES
+          )"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag exists; replacing the asset"
-            gh release upload "$tag" "$asset" --clobber
+            echo "Release $tag exists; replacing assets"
+            gh release upload "$tag" dist/* --clobber
+            echo "$notes" > notes.md
+            gh release edit "$tag" --notes-file notes.md
           else
-            gh release create "$tag" "$asset" \
+            echo "$notes" > notes.md
+            gh release create "$tag" dist/* \
               --title "BarryStroke ${VERSION}" \
-              --generate-notes
+              --notes-file notes.md
           fi

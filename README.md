@@ -36,14 +36,32 @@ other hosts accept.
 The script builds, writes the bundle with a versioned `Info.plist`, and copies it
 into place. Restart Resolve afterwards.
 
-**What is tested and what is not.** The plugin compiles and links cleanly on
-Linux — verified here, producing a valid 64-bit ELF shared object that exports
-`OfxGetPlugin` and `OfxGetNumberOfPlugins`. macOS is the same code, the same SDK
-and the same CMake path, but it has not been run, because no Mac is available to
-build on. Reported results on either platform are welcome.
+### Or download a prebuilt binary
 
-Releases publish a Windows build automatically. A Linux or macOS binary has to be
-built from source with the script above.
+Every release ships all three platforms, built from the same commit by the same
+CMake project. **No source code differs between them** — only the bundle's inner
+folder name (`Win64`, `Linux-x86-64`, `MacOS`) and the archive format.
+
+| Download | So, it is |
+|---|---|
+| `...-Windows.zip` | `.ofx` = a DLL |
+| `...-Linux-x86_64.tar.gz` | `.ofx` = an ELF shared object |
+| `...-macOS-universal.tar.gz` | `.ofx` = a Mach-O dylib, arm64 + x86_64 |
+
+Extract the tarball rather than a zip on Linux and macOS, so the plugin keeps its
+executable permission:
+
+```bash
+tar -xzf BarryStroke-<version>-Linux-x86_64.tar.gz -C ~/.OFX/Plugins
+```
+
+**What is tested and what is not.** Windows is built and tested in CI, and has
+been used in Resolve. Linux compiles and links cleanly — verified here, producing
+a valid 64-bit ELF shared object that exports `OfxGetPlugin` and
+`OfxGetNumberOfPlugins` — but has **not been loaded into Resolve on Linux**, so
+treat the download as a beta. macOS is built in CI as a universal binary but has
+never been run, because no Mac is available to check it on. Reports from either
+platform are welcome.
 
 ## Install (Windows)
 
@@ -203,8 +221,10 @@ git tag -a v2.0.1 -m "BarryStroke 2.0.1"
 git push origin v2.0.1
 ```
 
-Pushing the tag builds the Windows `.ofx` on GitHub's Windows runner, runs the
-tests, assembles the bundle and publishes the release with the zip attached. The
+Pushing the tag builds the `.ofx` for **Windows, Linux and macOS** in parallel on
+GitHub's runners, runs the tests on each, assembles a bundle per platform and
+attaches all three to one release. Windows gets a zip, Linux and macOS get
+tarballs so the executable bit survives. The
 workflow **refuses to publish if the tag and `CMakeLists.txt` disagree**, because
 the number baked into the `.ofx` is what the host shows the user.
 
