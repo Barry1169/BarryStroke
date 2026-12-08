@@ -44,7 +44,8 @@ folder name (`Win64`, `Linux-x86-64`, `MacOS`) and the archive format.
 
 | Download | So, it is |
 |---|---|
-| `...-Windows.zip` | `.ofx` = a DLL |
+| `..._Setup.exe` | the Windows installer (recommended on Windows) |
+| `...-Windows.zip` | `.ofx` = a DLL, for a manual copy |
 | `...-Linux-x86_64.tar.gz` | `.ofx` = an ELF shared object |
 | `...-macOS-universal.tar.gz` | `.ofx` = a Mach-O dylib, arm64 + x86_64 |
 
@@ -67,24 +68,36 @@ platform are welcome.
 
 Current version: **2.0.0**
 
-1. Download `BarryStroke-2.0.0-Windows.zip` from the [Releases](../../releases) page.
-2. Unzip it and copy the `BarryStroke.ofx.bundle` folder into the shared OFX folder:
+**The easy way** — no tools, no folders to find:
 
-   ```
-   C:\Program Files\Common Files\OFX\Plugins
-   ```
+1. Download `BarryStroke_2.0.0_Setup.exe` from the [Releases](../../releases) page.
+2. Run it. Accept the Administrator prompt — it writes to a protected folder.
+3. Restart DaVinci Resolve. **BarryStroke** appears under **Effects → Open FX → BarryOFXPlugin**.
+4. Check the version in the Inspector reads **2.0**, so you know it is not an older install.
 
-   (Accept the Administrator prompt — that folder is protected.)
-3. Restart DaVinci Resolve — **BarryStroke** appears under **Effects → Open FX → BarryOFXPlugin**.
-4. To confirm you have this build and not an older one, check the plug-in's version
-   in Resolve. It should read **2.0**.
+Uninstall it from **Settings → Apps** like any other program.
 
 *(No C++, Python, or Visual Studio required — the C++ runtime is statically linked.)*
 
-Releases up to and including v1.0.0 were a `BarryStroke_Setup.exe`. From 2.0.0 the
-release is a zip of the bundle, which is the same thing the installer was putting
-in that folder. If you still have an old install in place, delete the old
-`BarryStroke.ofx.bundle` folder before copying the new one in.
+**The manual way** — if you would rather place the file yourself, download
+`BarryStroke-2.0.0-Windows.zip` instead, unzip it, and copy the
+`BarryStroke.ofx.bundle` folder into:
+
+```
+C:\Program Files\Common Files\OFX\Plugins
+```
+
+Delete any older `BarryStroke.ofx.bundle` first, or the two will coexist and you
+will not know which one Resolve loaded.
+
+### How the installer is built
+
+`installer/BarryStroke.iss` is an [Inno Setup](https://jrsoftware.org/isinfo.php) 6
+script. The release workflow compiles it on a Windows runner; run
+`iscc /DVersion=2.0.0 installer\BarryStroke.iss` yourself after
+`build-install.bat` to produce one locally. Inno Setup writes a real Windows
+executable and cannot cross-compile, so this step is Windows-only — Linux and
+macOS users get the tarball instead.
 
 ## Parameters
 
