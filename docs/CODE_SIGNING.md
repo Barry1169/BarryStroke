@@ -27,7 +27,7 @@ Every release publishes a SHA-256 checksum for each file. Compare the file you
 downloaded against the release page:
 
 ```powershell
-Get-FileHash .\BarryStroke_2.1.2_Setup.exe -Algorithm SHA256
+Get-FileHash .\BarryStroke_2.1.3_Setup.exe -Algorithm SHA256
 ```
 
 A matching hash means the file is byte-for-byte the one built from this
@@ -75,7 +75,7 @@ so nothing here becomes stale:
 ```bash
 # the SignPath integration replaces this with a server-side signing step
 signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 \
-  /f certificate.pfx /p "$PASSWORD" BarryStroke_2.1.2_Setup.exe
+  /f certificate.pfx /p "$PASSWORD" BarryStroke_2.1.3_Setup.exe
 ```
 
 Wiring it up means adding the certificate as an encrypted repository secret and
@@ -84,7 +84,7 @@ one `signtool` step in the Windows job. No code in `src/` changes.
 ## Verifying a signed build
 
 ```powershell
-Get-AuthenticodeSignature .\BarryStroke_2.1.2_Setup.exe | Format-List
+Get-AuthenticodeSignature .\BarryStroke_2.1.3_Setup.exe | Format-List
 ```
 
 `Status` reads `Valid` and `SignerCertificate` names the publisher. An unsigned
