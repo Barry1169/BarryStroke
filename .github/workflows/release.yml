@@ -310,6 +310,12 @@ jobs:
     name: Build macOS .ofx
     needs: check-version
     runs-on: macos-14
+    # macOS runner images are not available on every GitHub plan. On this repo the
+    # job was rejected outright with "The configuration 'macos-14-arm64-us-default'
+    # is not supported" - the label is refused before any step runs, so there is
+    # nothing to fix in the build. Never let that block a Windows and Linux release:
+    # the macOS download simply appears when a runner exists.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -400,7 +406,7 @@ jobs:
   # ---------------------------------------------------------------------------
   publish:
     name: Publish release
-    needs: [check-version, build-windows, build-linux, build-macos]
+    needs: [check-version, build-windows, build-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -437,7 +443,11 @@ jobs:
           | \`BarryStroke_${VERSION}_Setup.exe\` | Windows | built and tested in CI |
           | \`BarryStroke-${VERSION}-Windows.zip\` | Windows, manual copy | built and tested in CI |
           | \`BarryStroke-${VERSION}-Linux-x86_64.tar.gz\` | Linux x86-64 | built in CI, **not yet loaded in Resolve** |
-          | \`BarryStroke-${VERSION}-macOS-universal.tar.gz\` | macOS (Intel + Apple silicon) | built in CI, **not yet loaded in Resolve** |
+
+          A macOS build is attempted on every release. If there is no
+          \`...-macOS-universal.tar.gz\` above, GitHub runners for macOS were not
+          available for this release - build it yourself with
+          \`./build-install.sh --user\`, which is the same source.
 
           ### Install
 
