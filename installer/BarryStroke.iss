@@ -8,7 +8,7 @@
 ; run on Windows. There is no way to produce the .exe from Linux or macOS.
 
 #ifndef Version
-  #define Version "2.0.0"
+  #define Version "2.1.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\bundle"
