@@ -221,14 +221,25 @@ jobs:
       # before the artifact is uploaded, means everything downstream - including
       # the published release - gets the signed file or nothing.
       # See docs/CODE_SIGNING.md.
+      # NOTE: the condition cannot be `if: secrets.X != ''`. The `secrets` context
+      # is not available in a step-level `if:` at all - GitHub rejects the whole
+      # workflow file with "Unrecognized named-value: 'secrets'". Passing the value
+      # in through env and testing it inside the script is the supported way.
       - name: Sign the installer (only if a certificate is configured)
-        if: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' }}
         shell: pwsh
         env:
           PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
           PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PFX_PASSWORD }}
         run: |
           $ErrorActionPreference = 'Stop'
+
+          if ([string]::IsNullOrWhiteSpace($env:PFX_BASE64)) {
+            Write-Host 'No signing certificate configured (WINDOWS_CERT_PFX_BASE64 is empty) - skipping.'
+            Write-Host 'The installer will be unsigned, so Windows will prompt "Unknown publisher".'
+            Write-Host 'See docs/CODE_SIGNING.md.'
+            exit 0
+          }
+
           $pfx = Join-Path $env:RUNNER_TEMP 'cert.pfx'
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
 
