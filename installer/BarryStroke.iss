@@ -78,6 +78,13 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 ; Info.plist that makes it a bundle rather than a bare DLL.
 Source: "{#SourceDir}\{#BundleName}\*"; DestDir: "{app}\{#BundleName}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+; The same instructions the zip carries, put next to the plugin. Someone who
+; forgets how this works in six months should not have to find the repository.
+; A relative Source: path resolves against the directory holding this .iss, which
+; is the documented behaviour - no preprocessor variable needed, and this project
+; has been bitten twice by unverified ISPP constructs.
+Source: "README-Windows.txt"; DestDir: "{app}\{#BundleName}"; DestName: "READ-ME-FIRST.txt"; Flags: ignoreversion
+
 [InstallDelete]
 ; Clear the previous copy before laying down the new one, so an upgrade cannot
 ; leave a stale .ofx behind that the host might load instead.
