@@ -520,13 +520,35 @@ jobs:
           )"
 
           echo "$notes" > notes.md
+
+          # Helper: run a gh command and, if it fails, put gh's OWN message into an
+          # annotation. Three release runs died at "exit code 1" with the reason
+          # buried in a log this project cannot read; no more of that.
+          gh_annotated() {
+            local out rc=0
+            # `|| rc=$?` is load-bearing. Under `set -e` a failing command
+            # substitution inside a plain assignment terminates the shell on the
+            # spot, before the exit status is ever examined - so the error handler
+            # never ran and the step still died with a bare exit code. This shape
+            # keeps the shell alive long enough to report.
+            out="$("$@" 2>&1)" || rc=$?
+            if [ $rc -ne 0 ]; then
+              echo "::error::'$*' failed (exit $rc): $out"
+              return $rc
+            fi
+            [ -n "$out" ] && echo "$out"
+            return 0
+          }
+
+          # One path, not two. Re-running a release used to take an "upload to the
+          # existing release" branch, which is the branch that failed; deleting and
+          # recreating gives the same end state (the same tag, a fresh asset set)
+          # with one code path, so a re-run cannot leave stale assets behind.
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag exists; replacing assets"
-            gh release upload "$tag" "${files[@]}" --clobber
-            gh release edit "$tag" --notes-file notes.md
-          else
-            echo "Creating release $tag"
-            gh release create "$tag" "${files[@]}" \
-              --title "BarryStroke ${VERSION}" \
-              --notes-file notes.md
+            echo "Release $tag exists; replacing it"
+            gh_annotated gh release delete "$tag" --yes --cleanup-tag=false
           fi
+
+          gh_annotated gh release create "$tag" "${files[@]}" \
+            --title "BarryStroke ${VERSION}" \
+            --notes-file notes.md
