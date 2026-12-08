@@ -148,15 +148,33 @@ jobs:
             '</plist>' > "$out"
           cat "$out"
 
+      # The zip is for people installing by hand, so it has to explain itself.
+      # A bare bundle folder gives no clue where it goes, and the .ofx inside is
+      # not loadable on its own - hence the README sitting next to it rather than
+      # in a repository someone would have to find first.
       - name: Zip the bundle
         shell: bash
         run: |
           set -euo pipefail
-          # -r keeps the bundle directory itself as the top-level entry, so the
-          # zip unzips straight into an OFX Plugins folder.
-          7z a -tzip "BarryStroke-${{ needs.check-version.outputs.version }}-Windows.zip" \
-            BarryStroke.ofx.bundle
-          ls -l *.zip
+          version='${{ needs.check-version.outputs.version }}'
+
+          stage="BarryStroke-${version}-Windows"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+
+          # The plugin, its instructions, and the licence the zip is distributed under.
+          cp -R BarryStroke.ofx.bundle "$stage/"
+          cp installer/README-Windows.txt "$stage/READ-ME-FIRST.txt"
+          cp LICENSE "$stage/LICENSE"
+
+          echo "--- contents ---"
+          find "$stage" -type f | sort
+
+          # Zip the folder, so extracting gives one self-contained directory
+          # instead of scattering files into the user's Downloads.
+          7z a -tzip "${stage}.zip" "$stage" >/dev/null
+          ls -l "${stage}.zip"
+          7z l "${stage}.zip" | tail -12
 
       # The double-click installer. Inno Setup writes a real PE executable, so it
       # can only be produced on Windows - there is no cross-compile path. It ships
@@ -351,10 +369,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tar -czf "BarryStroke-${{ needs.check-version.outputs.version }}-Linux-x86_64.tar.gz" \
-            BarryStroke.ofx.bundle
-          ls -l *.tar.gz
-          tar -tzf *.tar.gz
+          version='${{ needs.check-version.outputs.version }}'
+
+          stage="BarryStroke-${version}-Linux-x86_64"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+
+          cp -R BarryStroke.ofx.bundle "$stage/"
+          cp installer/README-Linux.txt "$stage/READ-ME-FIRST.txt"
+          cp LICENSE "$stage/LICENSE"
+
+          echo "--- contents ---"
+          find "$stage" -type f | sort
+
+          # tar keeps the executable bit on the .ofx, which a zip can lose on
+          # Linux - a plugin that will not execute is a confusing bug report.
+          tar -czf "${stage}.tar.gz" "$stage"
+          ls -l "${stage}.tar.gz"
+          tar -tzf "${stage}.tar.gz"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -621,9 +653,20 @@ jobs:
 
           ## What is in the other downloads
 
-          - \`BarryStroke-${VERSION}-Windows.zip\` - the same plugin without the
-            installer, for placing by hand in
-            \`C:\\Program Files\\Common Files\\OFX\\Plugins\`
+          Both zips are the same plugin without the installer, for placing by hand.
+          Each one unpacks to a single folder containing:
+
+          \`\`\`
+          READ-ME-FIRST.txt          <- where to paste it, step by step
+          LICENSE                    <- MIT, the terms it is distributed under
+          BarryStroke.ofx.bundle/    <- the plugin itself
+              Contents/Win64/BarryStroke.ofx        (Linux build: Linux-x86-64)
+              Contents/Info.plist
+          \`\`\`
+
+          Copy the **whole \`BarryStroke.ofx.bundle\` folder** - not the .ofx file on
+          its own. The host looks for it at exactly that path inside the bundle, and a
+          loose .ofx dropped in a folder will not load.
 
           ## Requirements
 
