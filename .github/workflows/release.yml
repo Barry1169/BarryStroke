@@ -162,19 +162,26 @@ jobs:
       # can only be produced on Windows - there is no cross-compile path. It ships
       # alongside the zip because the zip is for people who know where the OFX
       # folder is, and this is for people who do not.
+      # Chocolatey is preinstalled on the Windows runners. Fetching the installer
+      # from the vendor and running it silently is the obvious approach and the
+      # wrong one: it depends on a download URL that redirects, on an unattended
+      # install succeeding in a non-interactive session, and on a version that can
+      # change under us. choco pins nothing either, but it handles all of that.
       - name: Install Inno Setup
         shell: pwsh
         run: |
-          $url = 'https://jrsoftware.org/download.php/is.exe'
-          $out = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
-          Write-Host "Downloading $url"
-          Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing
-          # /VERYSILENT /SUPPRESSMSGBOXES /NORESTART: unattended, like the docs say.
-          Start-Process -FilePath $out -ArgumentList `
-            '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait
+          $ErrorActionPreference = 'Stop'
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed: $LASTEXITCODE" }
+
           $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
-          if (-not (Test-Path $iscc)) { throw "ISCC.exe not installed at $iscc" }
-          & $iscc /? | Select-Object -First 1
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found at $iscc" }
+          # Print the version to prove the compiler runs, but do not let its exit
+          # code decide anything: ISCC exits non-zero for a usage message, and a
+          # verification step that fails the build is worse than no verification.
+          Write-Host "ISCC found: $iscc"
+          & $iscc /? 2>&1 | Select-Object -First 2
+          exit 0
 
       - name: Compile the installer
         shell: pwsh
