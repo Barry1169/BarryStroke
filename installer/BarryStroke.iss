@@ -98,19 +98,28 @@ Filename: "{#AppUrl}#install"; Flags: shellexec nowait postinstall skipifsilent;
 // It raises rather than warns: if the plugin did not land, Setup rolls the
 // install back and the user is left with nothing rather than with a broken
 // half-install that Resolve silently ignores.
+//
+// Every #13#10 lives inside a single string literal on its own line. ISPP treats
+// a line starting with '#' as a preprocessor directive, so a continued line that
+// BEGINS with #13 fails with "Unknown preprocessor directive" - which is exactly
+// how the first version of this failed at compile time.
 // ---------------------------------------------------------------------------
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   OfxPath: String;
+  Msg: String;
 begin
   if CurStep = ssPostInstall then
   begin
     OfxPath := ExpandConstant('{app}\{#BundleName}\Contents\Win64\BarryStroke.ofx');
     if not FileExists(OfxPath) then
-      RaiseException('The plug-in could not be written to:' + #13#10 + OfxPath +
-        #13#10#13#10 +
-        'DaVinci Resolve will not see it, so the install has been rolled back. ' +
-        'Try again as Administrator, and check that antivirus software has not ' +
-        'quarantined the file.');
+    begin
+      Msg := 'The plug-in could not be written to:';
+      Msg := Msg + #13#10 + OfxPath + #13#10#13#10;
+      Msg := Msg + 'DaVinci Resolve will not see it, so the install has been rolled back.';
+      Msg := Msg + ' Try again as Administrator, and check that antivirus software';
+      Msg := Msg + ' has not quarantined the file.';
+      RaiseException(Msg);
+    end;
   end;
 end;
