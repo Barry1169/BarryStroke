@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.15)
 # The version lives here and only here. It is passed to the compiler so the
 # plugin reports the same number to the host that the release tag says, and the
 # release workflow checks the tag against it before publishing.
-project(BarryStroke VERSION 2.1.1 LANGUAGES CXX)
+project(BarryStroke VERSION 2.1.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
