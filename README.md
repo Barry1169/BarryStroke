@@ -90,6 +90,18 @@ C:\Program Files\Common Files\OFX\Plugins
 Delete any older `BarryStroke.ofx.bundle` first, or the two will coexist and you
 will not know which one Resolve loaded.
 
+### If the installer says the plugin is missing
+
+It should not - a released `.exe` contains the plugin, and Setup checks it landed
+before it finishes. If it does report a missing file, the install is rolled back
+rather than left half-done, so nothing is broken; run the installer again as
+Administrator and check antivirus software has not quarantined the file.
+
+Building the installer yourself requires the bundle to exist first:
+`build-install.bat` stages it, then
+`iscc /DVersion=2.1.0 installer\BarryStroke.iss`. ISCC refuses to compile if the
+bundle is not there, which is where that mistake should be caught.
+
 ### How the installer is built
 
 `installer/BarryStroke.iss` is an [Inno Setup](https://jrsoftware.org/isinfo.php) 6

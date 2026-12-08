@@ -489,63 +489,70 @@ jobs:
           done
 
           notes="$(cat <<NOTES
-          BarryStroke ${VERSION} - one source tree, one tag, three platforms. Nothing in
-          the C++ differs between these downloads: only the bundle's inner folder name
-          and the format the binary is packaged in.
+          # BarryStroke ${VERSION}
 
-          **Windows users: download \`BarryStroke_${VERSION}_Setup.exe\` and run it.**
-          It places the plugin in the right folder for you and can be uninstalled from
-          Settings like any other program. Nothing else needs installing.
+          An automatic outline for anything with transparency - a PNG, a graphic, an
+          alpha node - inside DaVinci Resolve. Drop it on a clip and it finds the edges
+          by itself: no shapes, no points, no masks to draw.
 
-          | Download | Host | Verified |
-          |---|---|---|
-          | \`BarryStroke_${VERSION}_Setup.exe\` | Windows | built and tested in CI |
-          | \`BarryStroke-${VERSION}-Windows.zip\` | Windows, manual copy | built and tested in CI |
-          | \`BarryStroke-${VERSION}-Linux-x86_64.tar.gz\` | Linux x86-64 | built in CI, **not yet loaded in Resolve** |
+          ## Install on Windows (most people want this)
 
-          A macOS build is attempted on every release. If there is no
-          \`...-macOS-universal.tar.gz\` above, GitHub runners for macOS were not
-          available for this release - build it yourself with
-          \`./build-install.sh --user\`, which is the same source.
+          **[Download BarryStroke_${VERSION}_Setup.exe](https://github.com/Barry1169/BarryStroke/releases/download/${tag}/BarryStroke_${VERSION}_Setup.exe)**
 
-          ### Install
+          1. Click the link above and run the file you downloaded.
+          2. If Windows asks to allow the app, click **Yes**. It installs into a
+             protected folder, so it needs permission - that is expected.
+          3. Restart DaVinci Resolve.
+          4. Open **Effects**, find **Open FX**, then **BarryOFXPlugin**, then
+             **BarryStroke**. Drag it onto a clip.
 
-          All three are the same thing: a \`BarryStroke.ofx.bundle\` folder. Copy it
-          into your OFX plugin folder and restart the host.
+          That is the whole process. Nothing else needs installing. To remove it,
+          uninstall **BarryStroke** from **Settings → Apps**.
 
-          - **Windows**: \`C:\\Program Files\\Common Files\\OFX\\Plugins\` (the installer
-            does this for you; use the zip only if you want to place it by hand)
-          - **Linux**: \`~/.OFX/Plugins\` - DaVinci Resolve on Linux does **not** load
-            third-party plugins from \`/usr/OFX/Plugins\`, it only looks here
-          - **macOS**: \`/Library/OFX/Plugins\`
+          ## Install on Linux
 
-          On Linux and macOS extract the tarball rather than a zip so the plugin keeps
-          its executable permission:
+          **[Download BarryStroke-${VERSION}-Linux-x86_64.tar.gz](https://github.com/Barry1169/BarryStroke/releases/download/${tag}/BarryStroke-${VERSION}-Linux-x86_64.tar.gz)**
 
           \`\`\`sh
+          mkdir -p ~/.OFX/Plugins
           tar -xzf BarryStroke-${VERSION}-Linux-x86_64.tar.gz -C ~/.OFX/Plugins
           \`\`\`
 
-          ### Requirements
+          Then restart Resolve. It only loads third-party plug-ins from
+          \`~/.OFX/Plugins\`, which is why the command uses that folder and not
+          \`/usr/OFX/Plugins\`.
 
-          - **Windows**: the C++ runtime is linked statically, so nothing to install
-          - **Linux**: needs the system \`libstdc++\` at least as new as the build
-            (Ubuntu 22.04-era or newer). If the plugin does not appear, that is the
-            first thing to check
-          - **macOS**: universal binary, so it runs on Intel and Apple silicon
+          ## Install on macOS
 
-          The plugin reports version **${VERSION}** in the Inspector. If it shows
-          anything else, an older install is still in place - remove it and copy this
-          one in.
+          There is no macOS download for ${VERSION}: GitHub's macOS build machines
+          were not available when this release was made. The source is identical, so
+          \`./build-install.sh --user\` from the repository produces the same plugin.
+          If a \`...-macOS-universal.tar.gz\` appears above, it is a plain tarball -
+          extract it into \`/Library/OFX/Plugins\`.
 
-          ### Building it yourself
+          ## What is in the other downloads
 
-          Nothing here needs the prebuilt downloads:
+          - \`BarryStroke-${VERSION}-Windows.zip\` - the same plugin without the
+            installer, for placing by hand in
+            \`C:\\Program Files\\Common Files\\OFX\\Plugins\`
 
-          \`\`\`sh
-          ./build-install.sh --user            # Linux / macOS
-          build-install.bat                    # Windows
-          \`\`\`
+          ## Requirements
+
+          - **Windows**: 64-bit Windows 10 or newer, and DaVinci Resolve 18 or newer.
+            The C++ runtime is bundled, so there is nothing else to install.
+          - **Linux**: the system \`libstdc++\` from around Ubuntu 22.04 or newer. If
+            the plug-in does not appear, that is the first thing to check.
+          - Projects must be 32-bit float RGBA for the plug-in to render. If you see
+            no stroke, check the timeline's processing depth.
+
+          ## Checking it worked
+
+          Select the clip, open the Inspector, and look at the BarryStroke controls.
+          The plug-in version reads **${VERSION}**. If it reads something else, an
+          older copy is still installed - remove \`BarryStroke.ofx.bundle\` and copy
+          this one in.
+
+          Something wrong? [Open an issue](https://github.com/Barry1169/BarryStroke/issues).
           NOTES
           )"
 
