@@ -71,9 +71,14 @@ Current version: **2.1.1**
 **The easy way** — no tools, no folders to find:
 
 1. Download `BarryStroke_2.1.1_Setup.exe` from the [Releases](../../releases) page.
-2. Run it. Accept the Administrator prompt — it writes to a protected folder.
+2. Run it. Windows will say **Unknown publisher** — that is expected for an
+   unsigned installer, and it means Windows cannot verify who built the file, not
+   that it found a problem. Click **More info → Run anyway**, then accept the
+   Administrator prompt (it writes to a protected folder).
+   See [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md) for why, how to verify the
+   download with a checksum, and the plan to sign future releases.
 3. Restart DaVinci Resolve. **BarryStroke** appears under **Effects → Open FX → BarryOFXPlugin**.
-4. Check the version in the Inspector reads **2.0**, so you know it is not an older install.
+4. Check the version in the Inspector reads **2.1**, so you know it is not an older install.
 
 Uninstall it from **Settings → Apps** like any other program.
 
