@@ -66,11 +66,11 @@ platform are welcome.
 
 ## Install (Windows)
 
-Current version: **2.0.0**
+Current version: **2.1.0**
 
 **The easy way** — no tools, no folders to find:
 
-1. Download `BarryStroke_2.0.0_Setup.exe` from the [Releases](../../releases) page.
+1. Download `BarryStroke_2.1.0_Setup.exe` from the [Releases](../../releases) page.
 2. Run it. Accept the Administrator prompt — it writes to a protected folder.
 3. Restart DaVinci Resolve. **BarryStroke** appears under **Effects → Open FX → BarryOFXPlugin**.
 4. Check the version in the Inspector reads **2.0**, so you know it is not an older install.
@@ -80,7 +80,7 @@ Uninstall it from **Settings → Apps** like any other program.
 *(No C++, Python, or Visual Studio required — the C++ runtime is statically linked.)*
 
 **The manual way** — if you would rather place the file yourself, download
-`BarryStroke-2.0.0-Windows.zip` instead, unzip it, and copy the
+`BarryStroke-2.1.0-Windows.zip` instead, unzip it, and copy the
 `BarryStroke.ofx.bundle` folder into:
 
 ```
@@ -94,7 +94,7 @@ will not know which one Resolve loaded.
 
 `installer/BarryStroke.iss` is an [Inno Setup](https://jrsoftware.org/isinfo.php) 6
 script. The release workflow compiles it on a Windows runner; run
-`iscc /DVersion=2.0.0 installer\BarryStroke.iss` yourself after
+`iscc /DVersion=2.1.0 installer\BarryStroke.iss` yourself after
 `build-install.bat` to produce one locally. Inno Setup writes a real Windows
 executable and cannot cross-compile, so this step is Windows-only — Linux and
 macOS users get the tarball instead.

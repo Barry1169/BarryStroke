@@ -16,7 +16,7 @@
 #define BARRYSTROKE_VERSION_MAJOR 2
 #endif
 #ifndef BARRYSTROKE_VERSION_MINOR
-#define BARRYSTROKE_VERSION_MINOR 0
+#define BARRYSTROKE_VERSION_MINOR 1
 #endif
 #include "Host.h"
 #include "Inspector.h"
