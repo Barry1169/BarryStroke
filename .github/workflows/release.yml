@@ -200,8 +200,18 @@ jobs:
             "/DOutputDir=${{ github.workspace }}",
             "installer\BarryStroke.iss"
           )
-          & $iscc @args
-          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE" }
+          # Capture the compiler's own output and put it in an annotation. Its
+          # log lives on a blob host that is unreachable from where this project
+          # gets debugged, and a bare "exit code 1" has already cost several
+          # release attempts.
+          $out = & $iscc @args 2>&1 | Out-String
+          $rc = $LASTEXITCODE
+          Write-Host $out
+          if ($rc -ne 0) {
+            $joined = ($out -split "`r?`n" | Where-Object { $_ -match '\S' } | Select-Object -Last 6) -join ' / '
+            Write-Host "::error::ISCC failed (exit $rc): $joined"
+            throw "ISCC failed with $rc"
+          }
 
           $exe = Get-ChildItem BarryStroke_*_Setup.exe -ErrorAction SilentlyContinue
           if (-not $exe) { throw "No installer .exe was produced" }
