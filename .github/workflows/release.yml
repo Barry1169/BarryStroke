@@ -217,6 +217,43 @@ jobs:
           if (-not $exe) { throw "No installer .exe was produced" }
           Get-ChildItem *.exe | Format-Table Name, Length
 
+      # Signing is optional and inert until a certificate exists. Doing it here,
+      # before the artifact is uploaded, means everything downstream - including
+      # the published release - gets the signed file or nothing.
+      # See docs/CODE_SIGNING.md.
+      - name: Sign the installer (only if a certificate is configured)
+        if: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' }}
+        shell: pwsh
+        env:
+          PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PFX_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pfx = Join-Path $env:RUNNER_TEMP 'cert.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
+
+          # signtool ships with the Windows SDK, which is on the runner already.
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -Filter signtool.exe |
+                      Where-Object { $_.FullName -like '*x64*' } |
+                      Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe not found on the runner' }
+
+          $exe = (Get-ChildItem BarryStroke_*_Setup.exe).FullName
+          & $signtool.FullName sign /fd SHA256 /tr 'http://timestamp.digicert.com' /td SHA256 `
+              /f $pfx /p $env:PFX_PASSWORD $exe
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::signtool failed (exit $LASTEXITCODE)"
+            throw "signtool failed"
+          }
+
+          # Prove it took, rather than trusting the exit code.
+          $sig = Get-AuthenticodeSignature $exe
+          Write-Host "signature status: $($sig.Status)  signer: $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') {
+            Write-Host "::error::Installer is not validly signed after signing (status $($sig.Status))"
+            throw "signature verification failed"
+          }
+
       - uses: actions/upload-artifact@v4
         with:
           name: BarryStroke-Windows
@@ -484,6 +521,11 @@ jobs:
             exit 1
           fi
           echo "attaching ${#files[@]} file(s): ${files[*]}"
+
+          # Checksums, so an unsigned download can still be verified. Without a
+          # signing certificate this is the only way a cautious user can tell a
+          # real release from a repackaged one, so it goes in the notes.
+          checksums="$(cd dist && sha256sum $(for f in "${files[@]}"; do basename "$f"; done) | sed 's/^/    /')"
           declare -A seen=()
           for f in "${files[@]}"; do
             case "$f" in
@@ -518,6 +560,32 @@ jobs:
 
           That is the whole process. Nothing else needs installing. To remove it,
           uninstall **BarryStroke** from **Settings → Apps**.
+
+          ### Windows says "Unknown publisher" - is that safe?
+
+          Yes, and it is expected. The installer is not code signed, because a
+          code signing certificate costs money every year and this is a free
+          plugin. Windows shows that warning for **any** unsigned program, however
+          harmless - it is telling you it cannot verify who built the file, not
+          that it found anything wrong.
+
+          What it looks like: a blue "Windows protected your PC" box, or
+          "Unknown publisher" in the User Account Control prompt. To continue,
+          click **More info**, then **Run anyway**.
+
+          If you would rather check first, compare the checksum of the file you
+          downloaded with the one published below:
+
+          \`\`\`powershell
+          Get-FileHash .\\BarryStroke_${VERSION}_Setup.exe -Algorithm SHA256
+          \`\`\`
+
+          \`\`\`
+          ${checksums}
+          \`\`\`
+
+          If the hashes match, the file is exactly the one built here from the
+          source in this repository.
 
           ## Install on Linux
 
