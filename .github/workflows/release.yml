@@ -425,9 +425,26 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.check-version.outputs.version }}
         run: |
-          set -euo pipefail
+          # -x rather than -u: an unset GH_TOKEN would otherwise fail on the first
+          # line with no indication of which variable was missing.
+          set -eo pipefail
+          : "${VERSION:?VERSION is empty - check-version did not pass an output}"
+          : "${GH_TOKEN:?GH_TOKEN is empty - the release needs contents:write}"
+
           tag="v${VERSION}"
-          ls -l dist
+          echo "publishing $tag from $(pwd)"
+          ls -lR dist
+
+          # Fail with the reason, not with a bare "exit code 1". Each of these is a
+          # real way the publish step can be handed nothing to publish.
+          shopt -s nullglob
+          files=(dist/*)
+          shopt -u nullglob
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No artifacts were downloaded into dist/. The build jobs uploaded nothing, or artifact merging dropped them."
+            exit 1
+          fi
+          echo "attaching ${#files[@]} file(s)"
 
           notes="$(cat <<NOTES
           BarryStroke ${VERSION} - one source tree, one tag, three platforms. Nothing in
@@ -490,14 +507,14 @@ jobs:
           NOTES
           )"
 
+          echo "$notes" > notes.md
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag exists; replacing assets"
-            gh release upload "$tag" dist/* --clobber
-            echo "$notes" > notes.md
+            gh release upload "$tag" "${files[@]}" --clobber
             gh release edit "$tag" --notes-file notes.md
           else
-            echo "$notes" > notes.md
-            gh release create "$tag" dist/* \
+            echo "Creating release $tag"
+            gh release create "$tag" "${files[@]}" \
               --title "BarryStroke ${VERSION}" \
               --notes-file notes.md
           fi
