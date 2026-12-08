@@ -158,10 +158,48 @@ jobs:
             BarryStroke.ofx.bundle
           ls -l *.zip
 
+      # The double-click installer. Inno Setup writes a real PE executable, so it
+      # can only be produced on Windows - there is no cross-compile path. It ships
+      # alongside the zip because the zip is for people who know where the OFX
+      # folder is, and this is for people who do not.
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $url = 'https://jrsoftware.org/download.php/is.exe'
+          $out = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+          Write-Host "Downloading $url"
+          Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing
+          # /VERYSILENT /SUPPRESSMSGBOXES /NORESTART: unattended, like the docs say.
+          Start-Process -FilePath $out -ArgumentList `
+            '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not installed at $iscc" }
+          & $iscc /? | Select-Object -First 1
+
+      - name: Compile the installer
+        shell: pwsh
+        run: |
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          $version = '${{ needs.check-version.outputs.version }}'
+          $args = @(
+            "/DVersion=$version",
+            "/DSourceDir=${{ github.workspace }}",
+            "/DOutputDir=${{ github.workspace }}\dist",
+            "installer\BarryStroke.iss"
+          )
+          & $iscc @args
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE" }
+
+          $exe = Get-ChildItem dist\BarryStroke_*_Setup.exe -ErrorAction SilentlyContinue
+          if (-not $exe) { throw "No installer .exe was produced" }
+          Get-ChildItem dist\*.exe | Format-Table Name, Length
+
       - uses: actions/upload-artifact@v4
         with:
           name: BarryStroke-Windows
-          path: BarryStroke-${{ needs.check-version.outputs.version }}-Windows.zip
+          path: |
+            BarryStroke-${{ needs.check-version.outputs.version }}-Windows.zip
+            dist/BarryStroke_${{ needs.check-version.outputs.version }}_Setup.exe
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
@@ -383,9 +421,14 @@ jobs:
           the C++ differs between these downloads: only the bundle's inner folder name
           and the format the binary is packaged in.
 
+          **Windows users: download \`BarryStroke_${VERSION}_Setup.exe\` and run it.**
+          It places the plugin in the right folder for you and can be uninstalled from
+          Settings like any other program. Nothing else needs installing.
+
           | Download | Host | Verified |
           |---|---|---|
-          | \`BarryStroke-${VERSION}-Windows.zip\` | Windows | built and tested in CI |
+          | \`BarryStroke_${VERSION}_Setup.exe\` | Windows | built and tested in CI |
+          | \`BarryStroke-${VERSION}-Windows.zip\` | Windows, manual copy | built and tested in CI |
           | \`BarryStroke-${VERSION}-Linux-x86_64.tar.gz\` | Linux x86-64 | built in CI, **not yet loaded in Resolve** |
           | \`BarryStroke-${VERSION}-macOS-universal.tar.gz\` | macOS (Intel + Apple silicon) | built in CI, **not yet loaded in Resolve** |
 
@@ -394,7 +437,8 @@ jobs:
           All three are the same thing: a \`BarryStroke.ofx.bundle\` folder. Copy it
           into your OFX plugin folder and restart the host.
 
-          - **Windows**: \`C:\\Program Files\\Common Files\\OFX\\Plugins\`
+          - **Windows**: \`C:\\Program Files\\Common Files\\OFX\\Plugins\` (the installer
+            does this for you; use the zip only if you want to place it by hand)
           - **Linux**: \`~/.OFX/Plugins\` - DaVinci Resolve on Linux does **not** load
             third-party plugins from \`/usr/OFX/Plugins\`, it only looks here
           - **macOS**: \`/Library/OFX/Plugins\`

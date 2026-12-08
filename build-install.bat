@@ -25,6 +25,23 @@ echo [3/5] Staging into the bundle...
 copy /Y "%PROJ%\build\Release\BarryStroke.ofx" "%WIN64%\" >nul
 if errorlevel 1 goto fail
 
+rem The Info.plist is what makes this a bundle rather than a bare DLL folder.
+rem The release workflow writes one; this keeps a local build identical to it.
+rem The version comes from CMakeLists.txt so it cannot drift.
+for /f "tokens=3" %%v in ('findstr /r /c:"project(BarryStroke VERSION" "%PROJ%\CMakeLists.txt"') do set "VER=%%v"
+> "%BUNDLE%\Contents\Info.plist" echo ^<?xml version="1.0" encoding="UTF-8"?^>
+> "%BUNDLE%\Contents\Info.plist" echo ^<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"^>
+>>"%BUNDLE%\Contents\Info.plist" echo ^<plist version="1.0"^>
+>>"%BUNDLE%\Contents\Info.plist" echo ^<dict^>
+>>"%BUNDLE%\Contents\Info.plist" echo     ^<key^>CFBundleIdentifier^</key^>
+>>"%BUNDLE%\Contents\Info.plist" echo     ^<string^>com.BarryOFXPlugin.BarryStroke^</string^>
+>>"%BUNDLE%\Contents\Info.plist" echo     ^<key^>CFBundleName^</key^>
+>>"%BUNDLE%\Contents\Info.plist" echo     ^<string^>BarryStroke^</string^>
+>>"%BUNDLE%\Contents\Info.plist" echo     ^<key^>CFBundleVersion^</key^>
+>>"%BUNDLE%\Contents\Info.plist" echo     ^<string^>%VER%^</string^>
+>>"%BUNDLE%\Contents\Info.plist" echo ^</dict^>
+>>"%BUNDLE%\Contents\Info.plist" echo ^</plist^>
+
 echo [4/5] Installing into %OFX_PLUGIN_DIR% ...
 rem xcopy needs the destination to exist, or it prompts to treat it as a file.
 if not exist "%OFX_PLUGIN_DIR%" mkdir "%OFX_PLUGIN_DIR%"
