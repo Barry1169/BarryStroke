@@ -66,11 +66,11 @@ platform are welcome.
 
 ## Install (Windows)
 
-Current version: **2.1.1**
+Current version: **2.1.2**
 
 **The easy way** — no tools, no folders to find:
 
-1. Download `BarryStroke_2.1.1_Setup.exe` from the [Releases](../../releases) page.
+1. Download `BarryStroke_2.1.2_Setup.exe` from the [Releases](../../releases) page.
 2. Run it. Windows will say **Unknown publisher** — that is expected for an
    unsigned installer, and it means Windows cannot verify who built the file, not
    that it found a problem. Click **More info → Run anyway**, then accept the
@@ -85,7 +85,7 @@ Uninstall it from **Settings → Apps** like any other program.
 *(No C++, Python, or Visual Studio required — the C++ runtime is statically linked.)*
 
 **The manual way** — if you would rather place the file yourself, download
-`BarryStroke-2.1.1-Windows.zip` instead, unzip it, and copy the
+`BarryStroke-2.1.2-Windows.zip` instead, unzip it, and copy the
 `BarryStroke.ofx.bundle` folder into:
 
 ```
@@ -104,14 +104,14 @@ Administrator and check antivirus software has not quarantined the file.
 
 Building the installer yourself requires the bundle to exist first:
 `build-install.bat` stages it, then
-`iscc /DVersion=2.1.1 installer\BarryStroke.iss`. ISCC refuses to compile if the
+`iscc /DVersion=2.1.2 installer\BarryStroke.iss`. ISCC refuses to compile if the
 bundle is not there, which is where that mistake should be caught.
 
 ### How the installer is built
 
 `installer/BarryStroke.iss` is an [Inno Setup](https://jrsoftware.org/isinfo.php) 6
 script. The release workflow compiles it on a Windows runner; run
-`iscc /DVersion=2.1.1 installer\BarryStroke.iss` yourself after
+`iscc /DVersion=2.1.2 installer\BarryStroke.iss` yourself after
 `build-install.bat` to produce one locally. Inno Setup writes a real Windows
 executable and cannot cross-compile, so this step is Windows-only — Linux and
 macOS users get the tarball instead.
