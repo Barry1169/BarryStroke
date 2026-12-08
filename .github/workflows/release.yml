@@ -425,11 +425,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.check-version.outputs.version }}
         run: |
-          # -x rather than -u: an unset GH_TOKEN would otherwise fail on the first
-          # line with no indication of which variable was missing.
           set -eo pipefail
-          : "${VERSION:?VERSION is empty - check-version did not pass an output}"
-          : "${GH_TOKEN:?GH_TOKEN is empty - the release needs contents:write}"
+
+          # Every failure has to be an ANNOTATION, not just a line in the log.
+          # Annotations are readable through the API; the job log is not (it lives
+          # on a blob host, and that is all this project has had to go on when
+          # diagnosing a failed publish). A trap turns "Process completed with exit
+          # code 1" into the actual line that broke.
+          trap 'rc=$?; echo "::error::Publish failed at line $LINENO (exit $rc)"; exit $rc' ERR
+
+          if [ -z "${VERSION:-}" ]; then
+            echo "::error::VERSION is empty - check-version did not pass its output through needs"
+            exit 1
+          fi
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::GH_TOKEN is empty - the release needs contents: write"
+            exit 1
+          fi
 
           tag="v${VERSION}"
           echo "publishing $tag from $(pwd)"
