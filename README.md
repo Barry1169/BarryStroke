@@ -66,11 +66,11 @@ platform are welcome.
 
 ## Install (Windows)
 
-Current version: **2.1.0**
+Current version: **2.1.1**
 
 **The easy way** — no tools, no folders to find:
 
-1. Download `BarryStroke_2.1.0_Setup.exe` from the [Releases](../../releases) page.
+1. Download `BarryStroke_2.1.1_Setup.exe` from the [Releases](../../releases) page.
 2. Run it. Accept the Administrator prompt — it writes to a protected folder.
 3. Restart DaVinci Resolve. **BarryStroke** appears under **Effects → Open FX → BarryOFXPlugin**.
 4. Check the version in the Inspector reads **2.0**, so you know it is not an older install.
@@ -80,7 +80,7 @@ Uninstall it from **Settings → Apps** like any other program.
 *(No C++, Python, or Visual Studio required — the C++ runtime is statically linked.)*
 
 **The manual way** — if you would rather place the file yourself, download
-`BarryStroke-2.1.0-Windows.zip` instead, unzip it, and copy the
+`BarryStroke-2.1.1-Windows.zip` instead, unzip it, and copy the
 `BarryStroke.ofx.bundle` folder into:
 
 ```
@@ -90,11 +90,23 @@ C:\Program Files\Common Files\OFX\Plugins
 Delete any older `BarryStroke.ofx.bundle` first, or the two will coexist and you
 will not know which one Resolve loaded.
 
+### If the installer says the plugin is missing
+
+It should not - a released `.exe` contains the plugin, and Setup checks it landed
+before it finishes. If it does report a missing file, the install is rolled back
+rather than left half-done, so nothing is broken; run the installer again as
+Administrator and check antivirus software has not quarantined the file.
+
+Building the installer yourself requires the bundle to exist first:
+`build-install.bat` stages it, then
+`iscc /DVersion=2.1.1 installer\BarryStroke.iss`. ISCC refuses to compile if the
+bundle is not there, which is where that mistake should be caught.
+
 ### How the installer is built
 
 `installer/BarryStroke.iss` is an [Inno Setup](https://jrsoftware.org/isinfo.php) 6
 script. The release workflow compiles it on a Windows runner; run
-`iscc /DVersion=2.1.0 installer\BarryStroke.iss` yourself after
+`iscc /DVersion=2.1.1 installer\BarryStroke.iss` yourself after
 `build-install.bat` to produce one locally. Inno Setup writes a real Windows
 executable and cannot cross-compile, so this step is Windows-only — Linux and
 macOS users get the tarball instead.
