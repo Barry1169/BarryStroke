@@ -215,9 +215,13 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                         haveClip = fp.roundImage != 0;
                         haveDist = true;
                     } else if (anyIn && !anyOut) {
-                        double padPx = (fp.strokePos == kStrokeOutside) ? (strokeW * rscale[0])
-                                     : (fp.strokePos == kStrokeCenter)  ? (strokeW * 0.5 * rscale[0])
-                                     : 0.0;
+                        // Opaque footage has no alpha edge beyond the frame. Use
+                        // the same inset for every position: a position-dependent
+                        // inset cancels strokeCentre() and makes all three modes
+                        // draw the same band. One full stroke width moves the
+                        // Outside band onto the frame while preserving the usual
+                        // Inside/Center/Outside offsets relative to that rectangle.
+                        const double frameInsetPx = strokeW * rscale[0];
                         dist.assign((size_t) ew * (size_t) eh, 0.0f);
                         // Roundness used to be ignored in this branch, because
                         // an opening needs an outside and opaque footage has
@@ -232,12 +236,12 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                         // exactly the old square-cornered rectangle.
                         const double rr = (double) radiusPx;
                         for (int y = ey1; y < ey2; ++y) {
-                            const double ey = (double)(std::min(y - srcB[1], srcB[3] - 1 - y) + 1) - padPx;
+                            const double ey = (double)(std::min(y - srcB[1], srcB[3] - 1 - y) + 1) - frameInsetPx;
                             float *dpRow = &dist[(size_t)(y - ey1) * (size_t) ew];
                             unsigned char *mpRow = &mask[(size_t)(y - ey1) * (size_t) ew];
                             for (int x = 0; x < ew; ++x) {
                                 int gx = ex1 + x;
-                                const double ex = (double)(std::min(gx - srcB[0], srcB[2] - 1 - gx) + 1) - padPx;
+                                const double ex = (double)(std::min(gx - srcB[0], srcB[2] - 1 - gx) + 1) - frameInsetPx;
                                 double d;
                                 if (rr > 0.0 && ex < rr && ey < rr)
                                     d = rr - std::hypot(rr - ex, rr - ey);
