@@ -55,7 +55,7 @@ How to check it worked
 ----------------------
 
 Select a clip, apply BarryStroke, and look at the Inspector. The plugin version is
-shown there and should match the version in the zip's file name, for example 2.1.3.
+shown there and should match the version in the zip's file name, for example 2.1.4.
 
 If it shows an older version, an old copy is still installed. Find
 BarryStroke.ofx.bundle in the folder above, delete it, and paste this one in.
