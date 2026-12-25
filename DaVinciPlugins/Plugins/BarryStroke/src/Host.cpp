@@ -4,10 +4,10 @@
 #include <cstdlib>
 #include <cstring>
 
-// Debug log. OFF by default; when enabled it writes beside the user's temp
-// folder rather than to a machine-specific D: path.
+// Temporary Resolve diagnostics. The log is written beside the user's temp
+// folder rather than to a machine-specific D: path. Restore 0 after diagnosis.
 #ifndef OFX_DEBUG_LOG
-#define OFX_DEBUG_LOG 0
+#define OFX_DEBUG_LOG 1
 #endif
 
 OfxHost               *gHost       = nullptr;
