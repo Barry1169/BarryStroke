@@ -22,7 +22,7 @@ jobs:
 
       - name: Configure Windows x64 without the SDK
         if: runner.os == 'Windows'
-        run: cmake -S DaVinciPlugins -B build -G "Visual Studio 17 2022" -A x64 -DBARRY_BUILD_PLUGINS=OFF
+        run: cmake -S DaVinciPlugins -B build -G "Visual Studio 18 2026" -A x64 -DBARRY_BUILD_PLUGINS=OFF
 
       - name: Configure other platforms without the SDK
         if: runner.os != 'Windows'
@@ -81,7 +81,7 @@ jobs:
         if: runner.os == 'Windows'
         run: >
           cmake -S DaVinciPlugins -B build
-          -G "Visual Studio 17 2022" -A x64
+          -G "Visual Studio 18 2026" -A x64
           -DOFX_SDK_DIR="${{ github.workspace }}/ofx-sdk"
 
       - name: Configure other platforms
