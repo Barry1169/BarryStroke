@@ -7,6 +7,10 @@ build-*/
 out/
 bin/
 *.ofx
+*.ofx.bundle/
+
+# CI's separately checked-out OpenFX SDK.
+ofx-sdk/
 
 # The install staging tree build-install.bat copies into. Generated, never committed.
 bundle/
@@ -35,6 +39,8 @@ Thumbs.db
 compile_commands.json
 CMakeUserPresets.json
 
-# Installer build output (Inno Setup)
+# Installer and release build output (Inno Setup and CI archives)
 dist/
 installer/Output/
+BarryStroke-*.zip
+BarryStroke_*_Setup.exe

@@ -1,0 +1,73 @@
+# Generated build and bundle trees
+build/
+!build/
+build/*
+!build/.gitkeep
+build-*/
+out/
+bin/
+bundle/
+*.ofx
+*.ofx.bundle/
+*.obj
+*.o
+*.a
+*.lib
+*.so
+*.dll
+*.exe
+*.dylib
+*.pdb
+*.ilk
+*.exp
+*.idb
+*.tlog
+
+# One user-supplied OpenFX SDK checkout.  Keep only its placeholders tracked.
+OpenFX/SDK/*
+!OpenFX/SDK/.gitkeep
+!OpenFX/SDK/README.md
+!OpenFX/SDK/include/
+OpenFX/SDK/include/*
+!OpenFX/SDK/include/.gitkeep
+!OpenFX/SDK/Support/
+OpenFX/SDK/Support/*
+!OpenFX/SDK/Support/.gitkeep
+
+# Release staging; keep the directory documentation.
+Distribution/*
+!Distribution/README.md
+
+# Logs, local AI runtime/models, and diagnostics
+*.log
+log.txt
+Testing/
+models/
+runtime/
+*.onnx
+*.onnx.data
+onnxruntime*.dll
+
+# Visual Studio / MSVC user files
+.vs/
+.vscode/
+*.sln
+*.vcxproj*
+*.user
+*.userosscache
+*.suo
+Debug/
+Release/
+x64/
+Win32/
+CMakeUserPresets.json
+compile_commands.json
+dist/
+installer/Output/
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
