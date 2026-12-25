@@ -3,6 +3,7 @@
 #include "FrameParams.h"
 #include "AlphaDist.h"
 #include "Stroke.h"
+#include "Regions.h"
 #include <cstdio>
 #include <cstring>
 #include <cstddef>
@@ -21,12 +22,9 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
 
     // Proxy scale: pixels per canonical unit (1.0 = full size).
     double rscale[2] = { 1.0, 1.0 };
-    gPropHost->propGetDouble(inArgs, kOfxImageEffectPropRenderScale, 0, &rscale[0]);
-    gPropHost->propGetDouble(inArgs, kOfxImageEffectPropRenderScale, 1, &rscale[1]);
-    if (rscale[0] <= 0.0) rscale[0] = 1.0;   // never divide by zero
-    if (rscale[1] <= 0.0) rscale[1] = 1.0;
+    barrystroke::getRenderScale(inArgs, rscale);
 
-    // This instance's two clips, then one image from each.
+    // This instance's two clips.
     OfxImageClipHandle srcClip = nullptr, dstClip = nullptr;
     gEffectHost->clipGetHandle(effect, kOfxImageEffectSimpleSourceClipName, &srcClip, nullptr);
     gEffectHost->clipGetHandle(effect, kOfxImageEffectOutputClipName, &dstClip, nullptr);
@@ -36,27 +34,30 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
     gEffectHost->getParamSet(effect, &paramSet);
     const FrameParams fp = readFrameParams(paramSet, time);
 
-    // Frame size in canonical units (Resolve shrinks it in proxy modes).
-    OfxPropertySetHandle effProps = nullptr;
+    // The source RoD is the frame reference. The addressable image bounds can
+    // be smaller after a Transform or a cropped fetch, and are not a substitute
+    // for the actual video/image border.
+    OfxRectD srcRod = { 0.0, 0.0, 0.0, 0.0 };
+    const bool haveSrcRod = barrystroke::getSourceRod(effect, time, srcRod);
     double ext[2] = { 0.0, 0.0 };
-    gEffectHost->getPropertySet(effect, &effProps);
-    gPropHost->propGetDouble(effProps, kOfxImageEffectPropProjectExtent, 0, &ext[0]);
-    gPropHost->propGetDouble(effProps, kOfxImageEffectPropProjectExtent, 1, &ext[1]);
+    barrystroke::getFrameExtent(effect, haveSrcRod ? &srcRod : nullptr, ext);
 
+    // Fetch the complete source RoD. A null output region is intentional:
+    // with tiles disabled the host supplies its full output RoD, including
+    // the expansion reported by getRegionOfDefinition and any Transform canvas.
     OfxPropertySetHandle srcImg = nullptr, dstImg = nullptr;
-    OfxStatus srcSt = gEffectHost->clipGetImage(srcClip, time, nullptr, &srcImg);
+    OfxStatus srcSt = haveSrcRod
+        ? gEffectHost->clipGetImage(srcClip, time, &srcRod, &srcImg)
+        : gEffectHost->clipGetImage(srcClip, time, nullptr, &srcImg);
     OfxStatus dstSt = gEffectHost->clipGetImage(dstClip, time, nullptr, &dstImg);
     OfxStatus result = kOfxStatFailed;
 
     // Units: percents become frame units. The render scale maps them to pixels.
-    double feather  = fp.feather;
-    double strokeW  = fp.strokeW;
-    double glowSize = fp.glowOn ? fp.glowSize : 0.0;
-    if (ext[0] > 0.0 && ext[1] > 0.0) {
-        feather   *= ext[1] / 100.0;
-        strokeW   *= ext[1] / 100.0;
-        glowSize  *= ext[1] / 100.0;
-    }
+    // Use the same metrics as the RoD action so the canvas includes the full
+    // outward reach of the stroke and glow.
+    const barrystroke::StrokeMetrics metrics = barrystroke::strokeMetrics(fp, ext, rscale);
+    const double strokeW = metrics.width;
+    const double glowSize = metrics.glow;
 
     const float strokeOpac = (float) std::max(0.0, std::min(1.0, fp.strokeOpacity / 100.0));
     const float glowOpac   = (float) std::max(0.0, std::min(1.0, fp.glowIntensity / 100.0));
@@ -70,8 +71,11 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
 
     if (srcSt == kOfxStatOK && dstSt == kOfxStatOK) {
         // Read the pixel pointer, bounds, row stride and depth of both images.
+        // Bounds are addressable pixels; the image RoD is the full frame area
+        // and is the correct reference for an opaque video border.
         void *srcData = nullptr, *dstData = nullptr;
         int srcB[4] = { 0, 0, 0, 0 }, dstB[4] = { 0, 0, 0, 0 };
+        int frameB[4] = { 0, 0, 0, 0 };
         int srcRow = 0, dstRow = 0;
         char *srcDepth = nullptr, *dstDepth = nullptr;
 
@@ -80,6 +84,23 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
         for (int i = 0; i < 4; ++i) {
             gPropHost->propGetInt(srcImg, kOfxImagePropBounds, i, &srcB[i]);
             gPropHost->propGetInt(dstImg, kOfxImagePropBounds, i, &dstB[i]);
+            gPropHost->propGetInt(srcImg, kOfxImagePropRegionOfDefinition, i, &frameB[i]);
+        }
+        const bool haveFrameB = frameB[2] > frameB[0] && frameB[3] > frameB[1];
+        if (!haveFrameB) {
+            // Older hosts may not expose the image RoD property. Convert the
+            // clip RoD using the same pixel aspect ratio as the image.
+            frameB[0] = frameB[1] = frameB[2] = frameB[3] = 0;
+            for (int i = 0; i < 4; ++i) frameB[i] = srcB[i];
+            if (haveSrcRod) {
+                double pixelAspect = 1.0;
+                gPropHost->propGetDouble(srcImg, kOfxImagePropPixelAspectRatio, 0, &pixelAspect);
+                if (!(pixelAspect > 0.0) || !std::isfinite(pixelAspect)) pixelAspect = 1.0;
+                frameB[0] = (int) std::floor(srcRod.x1 * rscale[0] / pixelAspect);
+                frameB[1] = (int) std::floor(srcRod.y1 * rscale[1]);
+                frameB[2] = (int) std::ceil (srcRod.x2 * rscale[0] / pixelAspect);
+                frameB[3] = (int) std::ceil (srcRod.y2 * rscale[1]);
+            }
         }
         gPropHost->propGetInt(srcImg, kOfxImagePropRowBytes, 0, &srcRow);
         gPropHost->propGetInt(dstImg, kOfxImagePropRowBytes, 0, &dstRow);
@@ -92,15 +113,19 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
         else if (srcDepth && strcmp(srcDepth, kOfxBitDepthShort) == 0) bpp = 8;
         else if (srcDepth && strcmp(srcDepth, kOfxBitDepthByte) == 0) bpp = 4;
 
-        // Work only where the render window and both buffers overlap.
-        int x1 = std::max(win[0], std::max(srcB[0], dstB[0]));
-        int y1 = std::max(win[1], std::max(srcB[1], dstB[1]));
-        int x2 = std::min(win[2], std::min(srcB[2], dstB[2]));
-        int y2 = std::min(win[3], std::min(srcB[3], dstB[3]));
+        if (win[2] <= win[0] || win[3] <= win[1]) {
+            for (int i = 0; i < 4; ++i) win[i] = dstB[i];
+        }
+        // The destination, not the source, limits the output canvas. Source
+        // pixels outside srcB are transparent and are handled in the pixel loop.
+        int x1 = std::max(win[0], dstB[0]);
+        int y1 = std::max(win[1], dstB[1]);
+        int x2 = std::min(win[2], dstB[2]);
+        int y2 = std::min(win[3], dstB[3]);
 
         if (srcData && dstData && bpp > 0 && srcDepth && dstDepth && strcmp(srcDepth, dstDepth) == 0) {
             // Stroke geometry, in frame units. The stroke follows the alpha edge.
-            const double strokeSoft = std::max(feather, 1.0 / rscale[0]);
+            const double strokeSoft = metrics.softness;
             const double band = strokeBand(strokeW, fp.strokePos, strokeSoft, true);
             const double maxDistFrame = band + strokeSoft + glowSize;
             const double maxDistPx = maxDistFrame * rscale[0];
@@ -121,15 +146,18 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                 int margin = (int) std::ceil(maxDistPx) + 2;
                 if (fp.roundImage && radiusBase > 0.5f)
                     margin += (int) std::ceil(radiusBase) + 2;
-                ex1 = std::max(srcB[0], x1 - margin);
-                ey1 = std::max(srcB[1], y1 - margin);
-                int ex2 = std::min(srcB[2], x2 + margin);
-                int ey2 = std::min(srcB[3], y2 + margin);
+                // Include both the output window and the complete source RoD.
+                // Do not clamp to srcB: Outside strokes need pixels beyond the
+                // addressable source image as well as beyond the render window.
+                ex1 = std::min(x1 - margin, frameB[0]);
+                ey1 = std::min(y1 - margin, frameB[1]);
+                int ex2 = std::max(x2 + margin, frameB[2]);
+                int ey2 = std::max(y2 + margin, frameB[3]);
                 ew = ex2 - ex1;
                 int eh = ey2 - ey1;
                 if (ew > 0 && eh > 0) {
                     mask.assign((size_t) ew * (size_t) eh, 0);
-                    bool anyIn = false, anyOut = false;
+                    bool frameIn = false, frameOut = false;
                     // Bounding box of the visible (inside) pixels IN THE RENDER
                     // WINDOW, used to keep the Roundness radius from eroding the
                     // subject away. The window bounds it, not the widened region:
@@ -137,18 +165,25 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                     const int winW = x2 - x1, winH = y2 - y1;
                     int inMinX = winW, inMaxX = -1, inMinY = winH, inMaxY = -1;
                     for (int y = ey1; y < ey2; ++y) {
-                        const float *sp = (const float *) ((const char *) srcData
-                            + (std::ptrdiff_t)(y - srcB[1]) * srcRow
-                            + (std::ptrdiff_t)(ex1 - srcB[0]) * bpp);
+                        const char *srcRowBase = nullptr;
+                        if (y >= srcB[1] && y < srcB[3])
+                            srcRowBase = (const char *) srcData
+                                + (std::ptrdiff_t)(y - srcB[1]) * srcRow;
                         unsigned char *mp = &mask[(size_t)(y - ey1) * (size_t) ew];
-                        const int localY = y - ey1;
                         for (int x = 0; x < ew; ++x) {
-                            bool inside = sp[3] > 0.5f;
+                            const int gx = ex1 + x;
+                            const float *sp = nullptr;
+                            if (srcRowBase && gx >= srcB[0] && gx < srcB[2])
+                                sp = (const float *) (srcRowBase
+                                    + (std::ptrdiff_t)(gx - srcB[0]) * bpp);
+                            const bool inside = sp && sp[3] > 0.5f;
                             mp[x] = inside ? 1 : 0;
+                            const bool inFrame = gx >= frameB[0] && gx < frameB[2] &&
+                                                 y >= frameB[1] && y < frameB[3];
                             if (inside) {
-                                anyIn = true;
+                                if (inFrame) frameIn = true;
                                 // Position relative to the render window.
-                                const int wx = ex1 + x - x1, wy = ey1 + localY - y1;
+                                const int wx = gx - x1, wy = y - y1;
                                 if (wx >= 0 && wx < winW) {
                                     if (wx < inMinX) inMinX = wx;
                                     if (wx > inMaxX) inMaxX = wx;
@@ -158,21 +193,34 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                                     if (wy > inMaxY) inMaxY = wy;
                                 }
                             } else {
-                                anyOut = true;
+                                // Missing pixels are transparent for drawing, but
+                                // are not evidence of an alpha edge inside the RoD.
+                                // The explicit full-RoD fetch should provide them.
+                                if (inFrame && sp) frameOut = true;
                             }
-                            sp += 4;
                         }
                     }
+                    const bool opaqueFrame = frameIn && !frameOut;
+                    const bool alphaEdge = frameIn && frameOut;
                     float radiusPx = radiusBase;
-                    if (inMaxX >= inMinX && inMaxY >= inMinY) {
+                    if (opaqueFrame) {
+                        // The opaque reference is the complete RoD rectangle, not
+                        // a cropped visible-pixel bounding box.
+                        const double halfW = 0.5 * (double)(frameB[2] - frameB[0]);
+                        const double halfH = 0.5 * (double)(frameB[3] - frameB[1]);
+                        const double maxSafe = 0.45 * std::min(halfW, halfH);
+                        if (radiusPx > maxSafe)
+                            radiusPx = (float) maxSafe;
+                    } else if (inMaxX >= inMinX && inMaxY >= inMinY) {
                         const double halfW = 0.5 * (double)(inMaxX - inMinX + 1);
                         const double halfH = 0.5 * (double)(inMaxY - inMinY + 1);
                         const double maxSafe = 0.45 * std::min(halfW, halfH);
                         if (radiusPx > maxSafe)
                             radiusPx = (float) maxSafe;
                     }
-                    // No alpha edge in view: if fully opaque (JPEG/MP4/video), stroke the frame border.
-                    if (anyIn && anyOut) {
+                    // A transparent source uses its alpha edge. A source with no
+                    // transparent pixels inside its RoD uses the frame border.
+                    if (alphaEdge) {
                         dist.assign((size_t) ew * (size_t) eh, 0.0f);
                         // Corner radius of the opening, in pixels.
                         //
@@ -214,14 +262,10 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                         // as the stroke's reference and as the picture's cut.
                         haveClip = fp.roundImage != 0;
                         haveDist = true;
-                    } else if (anyIn && !anyOut) {
-                        // Opaque footage has no alpha edge beyond the frame. Use
-                        // the same inset for every position: a position-dependent
-                        // inset cancels strokeCentre() and makes all three modes
-                        // draw the same band. One full stroke width moves the
-                        // Outside band onto the frame while preserving the usual
-                        // Inside/Center/Outside offsets relative to that rectangle.
-                        const double frameInsetPx = strokeW * rscale[0];
+                    } else if (opaqueFrame) {
+                        // Keep the actual RoD border fixed for all three positions.
+                        // strokeCentre() supplies the Inside/Center/Outside offset;
+                        // no additional frame inset is applied here.
                         dist.assign((size_t) ew * (size_t) eh, 0.0f);
                         // Roundness used to be ignored in this branch, because
                         // an opening needs an outside and opaque footage has
@@ -236,12 +280,12 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                         // exactly the old square-cornered rectangle.
                         const double rr = (double) radiusPx;
                         for (int y = ey1; y < ey2; ++y) {
-                            const double ey = (double)(std::min(y - srcB[1], srcB[3] - 1 - y) + 1) - frameInsetPx;
+                            const double ey = (double)(std::min(y - frameB[1], frameB[3] - 1 - y) + 1);
                             float *dpRow = &dist[(size_t)(y - ey1) * (size_t) ew];
                             unsigned char *mpRow = &mask[(size_t)(y - ey1) * (size_t) ew];
                             for (int x = 0; x < ew; ++x) {
                                 int gx = ex1 + x;
-                                const double ex = (double)(std::min(gx - srcB[0], srcB[2] - 1 - gx) + 1) - frameInsetPx;
+                                const double ex = (double)(std::min(gx - frameB[0], frameB[2] - 1 - gx) + 1);
                                 double d;
                                 if (rr > 0.0 && ex < rr && ey < rr)
                                     d = rr - std::hypot(rr - ex, rr - ey);
@@ -258,16 +302,16 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
             }
 
             for (int y = y1; y < y2; ++y) {
-                const char *s = (const char *) srcData
-                    + (std::ptrdiff_t)(y - srcB[1]) * srcRow
-                    + (std::ptrdiff_t)(x1 - srcB[0]) * bpp;
+                const char *srcRowBase = nullptr;
+                if (y >= srcB[1] && y < srcB[3])
+                    srcRowBase = (const char *) srcData
+                        + (std::ptrdiff_t)(y - srcB[1]) * srcRow;
                 char *d = (char *) dstData
                     + (std::ptrdiff_t)(y - dstB[1]) * dstRow
                     + (std::ptrdiff_t)(x1 - dstB[0]) * bpp;
                 if (x2 > x1) {
                     if (bpp == 16) {
                         // Float RGBA, premultiplied. The stroke is drawn over the picture.
-                        const float *sp = (const float *) s;
                         float *dp = (float *) d;
                         const float *distRow = haveDist
                             ? &dist[(size_t)(y - ey1) * (size_t) ew + (size_t)(x1 - ex1)] : nullptr;
@@ -280,10 +324,21 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                         const double dashDuty = std::max(0.0, std::min(1.0, fp.dashRatio / 100.0));
                         const double kTwoPi = 6.28318530717958647692;
                         for (int x = 0; x < x2 - x1; ++x) {
-                            dp[0] = sp[0];
-                            dp[1] = sp[1];
-                            dp[2] = sp[2];
-                            dp[3] = sp[3];
+                            const int gx = x1 + x;
+                            const float *sp = nullptr;
+                            if (srcRowBase && gx >= srcB[0] && gx < srcB[2])
+                                sp = (const float *) (srcRowBase
+                                    + (std::ptrdiff_t)(gx - srcB[0]) * bpp);
+                            if (sp) {
+                                dp[0] = sp[0];
+                                dp[1] = sp[1];
+                                dp[2] = sp[2];
+                                dp[3] = sp[3];
+                            } else {
+                                // The expanded canvas is transparent black where
+                                // the source RoD has no addressable pixel.
+                                dp[0] = dp[1] = dp[2] = dp[3] = 0.0f;
+                            }
                             if (clipRow) {
                                 // Round the image too: drop everything outside
                                 // the rounded shape. The distance doubles as a
@@ -362,12 +417,23 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                                 float sa = strokeAlpha(sdist, strokeW, fp.strokePos, strokeSoft, strokeOpac) * dashMask;
                                 compositeStrokeBlend(dp, rgb, sa, fp.blendMode);
                             }
-                            sp += 4;
                             dp += 4;
                         }
                     } else {
                         // Short / Byte RGBA: Resolve renders Float, so this is a plain copy.
-                        memcpy(d, s, (size_t)(x2 - x1) * (size_t) bpp);
+                        // Still initialise pixels outside the source to transparent black.
+                        char *dp = d;
+                        for (int x = 0; x < x2 - x1; ++x) {
+                            const int gx = x1 + x;
+                            if (srcRowBase && gx >= srcB[0] && gx < srcB[2]) {
+                                const char *sp = srcRowBase
+                                    + (std::ptrdiff_t)(gx - srcB[0]) * bpp;
+                                memcpy(dp, sp, (size_t) bpp);
+                            } else {
+                                memset(dp, 0, (size_t) bpp);
+                            }
+                            dp += bpp;
+                        }
                     }
                 }
             }
