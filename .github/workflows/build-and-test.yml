@@ -8,11 +8,10 @@ on:
   workflow_dispatch:
 
 jobs:
-  # The maths headers (src/Stroke.h, src/AlphaDist.h) are plain C++ with no
-  # OpenFX types. This job needs no SDK, no Windows-specific tooling and no
-  # Resolve, so it runs fast on every push.
-  maths-tests:
-    name: Maths tests (${{ matrix.os }})
+  # The pure C++ and host-agnostic suites need no OpenFX SDK, Windows-specific
+  # tooling, AI runtime, models, or Resolve. This job runs quickly on every push.
+  workspace-tests:
+    name: Workspace tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -21,39 +20,44 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configure
-        run: cmake -S . -B build -DBARRYSTROKE_BUILD_TESTS=ON
+      - name: Configure Windows x64 without the SDK
+        if: runner.os == 'Windows'
+        run: cmake -S DaVinciPlugins -B build -G "Visual Studio 18 2026" -A x64 -DBARRY_BUILD_PLUGINS=OFF
+
+      - name: Configure other platforms without the SDK
+        if: runner.os != 'Windows'
+        run: cmake -S DaVinciPlugins -B build -DBARRY_BUILD_PLUGINS=OFF -DCMAKE_BUILD_TYPE=Release
 
       - name: Build tests (Release)
-        run: cmake --build build --config Release --target AlphaDistTest StrokeTest
+        run: cmake --build build --config Release --parallel
 
       - name: Run tests (Release)
         run: ctest --test-dir build -C Release --output-on-failure
 
-      # Also run the Debug configuration. The two configurations take different
-      # compiler paths (iterator debugging, assertions) and the local Windows
-      # instructions build Debug by default, so a Debug-only failure would
-      # otherwise never be seen here.
+      # Also run Debug: the two configurations take different compiler paths
+      # (iterator debugging and assertions). Single-config generators need a
+      # reconfigure; Visual Studio already supports both configurations.
+      - name: Configure Debug on single-config generators
+        if: runner.os != 'Windows'
+        run: cmake -S DaVinciPlugins -B build -DBARRY_BUILD_PLUGINS=OFF -DCMAKE_BUILD_TYPE=Debug
+
       - name: Build tests (Debug)
-        run: cmake --build build --config Debug --target AlphaDistTest StrokeTest
+        run: cmake --build build --config Debug --parallel
 
       - name: Run tests (Debug)
         run: ctest --test-dir build -C Debug --output-on-failure
 
-  # Builds the actual .ofx against a pinned OpenFX SDK. This is the job that
-  # catches "it only compiles on the author's machine" problems.
-  #
-  # The SDK is fetched with actions/checkout rather than curl+tar: checkout
-  # handles the Windows paths, so there is no shell portability to get wrong.
+  # Build every actual .ofx against a pinned OpenFX SDK. This catches source or
+  # bundle problems that the SDK-free job cannot see.
   plugin-build:
-    name: Plugin build (${{ matrix.os }})
+    name: Plugin workspace build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - name: Checkout BarryStroke
+      - name: Checkout DaVinciPlugins workspace
         uses: actions/checkout@v4
 
       - name: Checkout OpenFX SDK (OFX_Release_1.5.1)
@@ -73,23 +77,35 @@ jobs:
           fi
           echo "SDK headers found"
 
-      - name: Configure
+      - name: Configure Windows x64
+        if: runner.os == 'Windows'
         run: >
-          cmake -S . -B build
+          cmake -S DaVinciPlugins -B build
+          -G "Visual Studio 18 2026" -A x64
           -DOFX_SDK_DIR="${{ github.workspace }}/ofx-sdk"
-          -DBARRYSTROKE_BUILD_TESTS=OFF
 
-      - name: Build plugin
-        run: cmake --build build --config Release
+      - name: Configure other platforms
+        if: runner.os != 'Windows'
+        run: >
+          cmake -S DaVinciPlugins -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DOFX_SDK_DIR="${{ github.workspace }}/ofx-sdk"
 
-      - name: Check the .ofx was produced
+      - name: Build plugin workspace
+        run: cmake --build build --config Release --parallel
+
+      - name: Run workspace tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Check all .ofx files were produced
         shell: bash
         run: |
           set -euo pipefail
-          found="$(find build -name 'BarryStroke.ofx' -type f)"
-          if [ -z "$found" ]; then
-            echo "No BarryStroke.ofx was produced" >&2
-            exit 1
-          fi
-          echo "$found"
-          echo "Built OK"
+          for name in BarryShape BarryStroke AiBgRemover; do
+            found="$(find build -name "$name.ofx" -type f -print -quit)"
+            if [ -z "$found" ]; then
+              echo "No $name.ofx was produced" >&2
+              exit 1
+            fi
+            echo "Built: $found"
+          done

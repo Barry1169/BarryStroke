@@ -58,7 +58,7 @@ jobs:
           fi
 
           # project(BarryStroke VERSION 2.0.0 LANGUAGES CXX) -> 2.0.0
-          declared="$(sed -nE 's/^[[:space:]]*project\([^)]*VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt | head -1)"
+          declared="$(sed -nE 's/^[[:space:]]*project\([^)]*VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' DaVinciPlugins/Plugins/BarryStroke/CMakeLists.txt | head -1)"
           if [ -z "$declared" ]; then
             echo "Could not read project(VERSION ...) from CMakeLists.txt" >&2
             exit 1
@@ -97,7 +97,8 @@ jobs:
 
       - name: Configure
         run: >
-          cmake -S . -B build
+          cmake -S DaVinciPlugins/Plugins/BarryStroke -B build
+          -G "Visual Studio 18 2026" -A x64
           -DOFX_SDK_DIR="${{ github.workspace }}/ofx-sdk"
           -DBARRYSTROKE_BUILD_TESTS=OFF
 
@@ -108,8 +109,8 @@ jobs:
       # so run them too rather than trusting that nothing regressed since CI.
       - name: Run maths tests
         run: |
-          cmake -S . -B testbuild -DBARRYSTROKE_BUILD_TESTS=ON
-          cmake --build testbuild --config Release --target AlphaDistTest StrokeTest
+          cmake -S DaVinciPlugins/Plugins/BarryStroke -B testbuild -G "Visual Studio 18 2026" -A x64 -DBARRY_BUILD_PLUGINS=OFF -DBARRYSTROKE_BUILD_TESTS=ON
+          cmake --build testbuild --config Release --target BarryStrokeAlphaDistTest BarryStrokeStrokeTest
           ctest --test-dir testbuild -C Release --output-on-failure
 
       # A bundle is the layout Resolve expects, and it is what the users of the
@@ -164,8 +165,8 @@ jobs:
 
           # The plugin, its instructions, and the licence the zip is distributed under.
           cp -R BarryStroke.ofx.bundle "$stage/"
-          cp installer/README-Windows.txt "$stage/READ-ME-FIRST.txt"
-          cp LICENSE "$stage/LICENSE"
+          cp DaVinciPlugins/Plugins/BarryStroke/installer/README-Windows.txt "$stage/READ-ME-FIRST.txt"
+          cp DaVinciPlugins/Plugins/BarryStroke/LICENSE "$stage/LICENSE"
 
           echo "--- contents ---"
           find "$stage" -type f | sort
@@ -216,7 +217,7 @@ jobs:
             "/DVersion=$version",
             "/DSourceDir=${{ github.workspace }}",
             "/DOutputDir=${{ github.workspace }}",
-            "installer\BarryStroke.iss"
+            "DaVinciPlugins\Plugins\BarryStroke\installer\BarryStroke.iss"
           )
           # Capture the compiler's own output and put it in an annotation. Its
           # log lives on a blob host that is unreachable from where this project
@@ -238,7 +239,7 @@ jobs:
       # Signing is optional and inert until a certificate exists. Doing it here,
       # before the artifact is uploaded, means everything downstream - including
       # the published release - gets the signed file or nothing.
-      # See docs/CODE_SIGNING.md.
+      # See DaVinciPlugins/Plugins/BarryStroke/docs/CODE_SIGNING.md.
       # NOTE: the condition cannot be `if: secrets.X != ''`. The `secrets` context
       # is not available in a step-level `if:` at all - GitHub rejects the whole
       # workflow file with "Unrecognized named-value: 'secrets'". Passing the value
@@ -254,7 +255,7 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($env:PFX_BASE64)) {
             Write-Host 'No signing certificate configured (WINDOWS_CERT_PFX_BASE64 is empty) - skipping.'
             Write-Host 'The installer will be unsigned, so Windows will prompt "Unknown publisher".'
-            Write-Host 'See docs/CODE_SIGNING.md.'
+            Write-Host 'See DaVinciPlugins/Plugins/BarryStroke/docs/CODE_SIGNING.md.'
             exit 0
           }
 
@@ -318,7 +319,8 @@ jobs:
 
       - name: Configure
         run: >
-          cmake -S . -B build
+          cmake -S DaVinciPlugins/Plugins/BarryStroke -B build
+          -DCMAKE_BUILD_TYPE=Release
           -DOFX_SDK_DIR="${{ github.workspace }}/ofx-sdk"
           -DBARRYSTROKE_BUILD_TESTS=OFF
 
@@ -327,8 +329,8 @@ jobs:
 
       - name: Run maths tests
         run: |
-          cmake -S . -B testbuild -DBARRYSTROKE_BUILD_TESTS=ON
-          cmake --build testbuild --config Release --target AlphaDistTest StrokeTest
+          cmake -S DaVinciPlugins/Plugins/BarryStroke -B testbuild -DBARRY_BUILD_PLUGINS=OFF -DBARRYSTROKE_BUILD_TESTS=ON
+          cmake --build testbuild --config Release --target BarryStrokeAlphaDistTest BarryStrokeStrokeTest
           ctest --test-dir testbuild -C Release --output-on-failure
 
       - name: Assemble the .ofx bundle
@@ -376,8 +378,8 @@ jobs:
           mkdir -p "$stage"
 
           cp -R BarryStroke.ofx.bundle "$stage/"
-          cp installer/README-Linux.txt "$stage/READ-ME-FIRST.txt"
-          cp LICENSE "$stage/LICENSE"
+          cp DaVinciPlugins/Plugins/BarryStroke/installer/README-Linux.txt "$stage/READ-ME-FIRST.txt"
+          cp DaVinciPlugins/Plugins/BarryStroke/LICENSE "$stage/LICENSE"
 
           echo "--- contents ---"
           find "$stage" -type f | sort
@@ -426,7 +428,7 @@ jobs:
 
       - name: Configure
         run: >
-          cmake -S . -B build
+          cmake -S DaVinciPlugins/Plugins/BarryStroke -B build
           -DOFX_SDK_DIR="${{ github.workspace }}/ofx-sdk"
           -DBARRYSTROKE_BUILD_TESTS=OFF
           "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
@@ -437,8 +439,8 @@ jobs:
 
       - name: Run maths tests
         run: |
-          cmake -S . -B testbuild -DBARRYSTROKE_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
-          cmake --build testbuild --config Release --target AlphaDistTest StrokeTest
+          cmake -S DaVinciPlugins/Plugins/BarryStroke -B testbuild -DBARRY_BUILD_PLUGINS=OFF -DBARRYSTROKE_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build testbuild --config Release --target BarryStrokeAlphaDistTest BarryStrokeStrokeTest
           ctest --test-dir testbuild -C Release --output-on-failure
 
       - name: Assemble the .ofx bundle
@@ -647,7 +649,7 @@ jobs:
 
           There is no macOS download for ${VERSION}: GitHub's macOS build machines
           were not available when this release was made. The source is identical, so
-          \`./build-install.sh --user\` from the repository produces the same plugin.
+          \`DaVinciPlugins/Plugins/BarryStroke/build-install.sh --user\` from the repository produces the same plugin.
           If a \`...-macOS-universal.tar.gz\` appears above, it is a plain tarball -
           extract it into \`/Library/OFX/Plugins\`.
 
