@@ -120,12 +120,12 @@ static OfxStatus getRegionOfDefinition(OfxImageEffectHandle effect,
 
     char dbg[1024];
     const int multi = hostSupportsMultiResolution();
-    std::snprintf(dbg, sizeof(dbg), "ROD action multiRes=%d", multi);
+    // Resolve calls this action even when its host descriptor reports
+    // multiRes=0. Try the expanded RoD anyway and let the render diagnostics
+    // show whether the host honors it; do not silently discard Outside reach.
+    std::snprintf(dbg, sizeof(dbg),
+                  "ROD action multiRes=%d; calculating expanded RoD", multi);
     logLine(dbg);
-    if (!multi) {
-        logLine("ROD action default: host multi-resolution is unavailable");
-        return kOfxStatReplyDefault;
-    }
 
     double time = 0.0;
     double renderScale[2] = { 1.0, 1.0 };
@@ -141,6 +141,13 @@ static OfxStatus getRegionOfDefinition(OfxImageEffectHandle effect,
     OfxParamSetHandle params = nullptr;
     gEffectHost->getParamSet(effect, &params);
     const FrameParams fp = readFrameParams(params, time);
+    if (!multi && fp.strokePos != kStrokeOutside) {
+        std::snprintf(dbg, sizeof(dbg),
+                      "ROD action default: host multi-resolution is unavailable for pos=%d",
+                      fp.strokePos);
+        logLine(dbg);
+        return kOfxStatReplyDefault;
+    }
     double extent[2] = { 0.0, 0.0 };
     barrystroke::getFrameExtent(effect, &sourceRod, extent);
     const barrystroke::StrokeMetrics metrics =
