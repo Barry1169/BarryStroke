@@ -117,8 +117,15 @@ static OfxStatus getRegionOfDefinition(OfxImageEffectHandle effect,
 {
     if (!inArgs || !outArgs)
         return kOfxStatFailed;
-    if (!hostSupportsMultiResolution())
+
+    char dbg[1024];
+    const int multi = hostSupportsMultiResolution();
+    std::snprintf(dbg, sizeof(dbg), "ROD action multiRes=%d", multi);
+    logLine(dbg);
+    if (!multi) {
+        logLine("ROD action default: host multi-resolution is unavailable");
         return kOfxStatReplyDefault;
+    }
 
     double time = 0.0;
     double renderScale[2] = { 1.0, 1.0 };
@@ -126,8 +133,10 @@ static OfxStatus getRegionOfDefinition(OfxImageEffectHandle effect,
     barrystroke::getRenderScale(inArgs, renderScale);
 
     OfxRectD sourceRod = { 0.0, 0.0, 0.0, 0.0 };
-    if (!barrystroke::getSourceRod(effect, time, sourceRod))
+    if (!barrystroke::getSourceRod(effect, time, sourceRod)) {
+        logLine("ROD action default: source RoD is unavailable or infinite");
         return kOfxStatReplyDefault;
+    }
 
     OfxParamSetHandle params = nullptr;
     gEffectHost->getParamSet(effect, &params);
@@ -136,22 +145,41 @@ static OfxStatus getRegionOfDefinition(OfxImageEffectHandle effect,
     barrystroke::getFrameExtent(effect, &sourceRod, extent);
     const barrystroke::StrokeMetrics metrics =
         barrystroke::strokeMetrics(fp, extent, renderScale);
-    if (barrystroke::outwardReach(metrics, fp.strokePos) <= 0.0)
+    const double reach = barrystroke::outwardReach(metrics, fp.strokePos);
+    if (reach <= 0.0) {
+        std::snprintf(dbg, sizeof(dbg),
+                      "ROD action default: no outward reach pos=%d width=%.6g",
+                      fp.strokePos, metrics.width);
+        logLine(dbg);
         return kOfxStatReplyDefault;
+    }
     OfxRectD rod = barrystroke::outputRod(sourceRod, fp, extent, renderScale);
     // Do not shrink a host-provided project/Transform canvas. The host
     // initialises this property to its default RoD before this action.
     double hostValues[4] = { 0.0, 0.0, 0.0, 0.0 };
-    if (gPropHost->propGetDoubleN(outArgs, kOfxImageEffectPropRegionOfDefinition,
-                                  4, hostValues) == kOfxStatOK) {
+    const OfxStatus hostStatus =
+        gPropHost->propGetDoubleN(outArgs, kOfxImageEffectPropRegionOfDefinition,
+                                  4, hostValues);
+    if (hostStatus == kOfxStatOK) {
         const OfxRectD hostRod = { hostValues[0], hostValues[1],
                                    hostValues[2], hostValues[3] };
         if (barrystroke::finiteRod(hostRod))
             rod = barrystroke::unionRod(rod, hostRod);
     }
+    std::snprintf(dbg, sizeof(dbg),
+                  "ROD pos=%d width=%.6g reach=%.6g scale=%.6g,%.6g "
+                  "extent=%.6g,%.6g src=%.6g,%.6g,%.6g,%.6g "
+                  "host=%.6g,%.6g,%.6g,%.6g hostStatus=%d out=%.6g,%.6g,%.6g,%.6g",
+                  fp.strokePos, metrics.width, reach, renderScale[0], renderScale[1],
+                  extent[0], extent[1], sourceRod.x1, sourceRod.y1, sourceRod.x2, sourceRod.y2,
+                  hostValues[0], hostValues[1], hostValues[2], hostValues[3], (int) hostStatus,
+                  rod.x1, rod.y1, rod.x2, rod.y2);
+    logLine(dbg);
     if (gPropHost->propSetDoubleN(outArgs, kOfxImageEffectPropRegionOfDefinition,
-                                  4, &rod.x1) != kOfxStatOK)
+                                  4, &rod.x1) != kOfxStatOK) {
+        logLine("ROD action default: could not set output RoD");
         return kOfxStatReplyDefault;
+    }
     return kOfxStatOK;
 }
 
@@ -168,12 +196,30 @@ static OfxStatus getRegionsOfInterest(OfxImageEffectHandle effect,
     double time = 0.0;
     gPropHost->propGetDouble(inArgs, kOfxPropTime, 0, &time);
     OfxRectD sourceRod = { 0.0, 0.0, 0.0, 0.0 };
-    if (!barrystroke::getSourceRod(effect, time, sourceRod))
+    if (!barrystroke::getSourceRod(effect, time, sourceRod)) {
+        logLine("ROI action default: source RoD is unavailable or infinite");
         return kOfxStatReplyDefault;
+    }
 
-    if (gPropHost->propSetDoubleN(outArgs, "OfxImageClipPropRoI_Source",
-                                  4, &sourceRod.x1) != kOfxStatOK)
+    double requestedRoi[4] = { 0.0, 0.0, 0.0, 0.0 };
+    const OfxStatus roiStatus =
+        gPropHost->propGetDoubleN(inArgs, kOfxImageEffectPropRegionOfInterest,
+                                  4, requestedRoi);
+    char dbg[768];
+    std::snprintf(dbg, sizeof(dbg),
+                  "ROI source=%.6g,%.6g,%.6g,%.6g requested=%.6g,%.6g,%.6g,%.6g status=%d",
+                  sourceRod.x1, sourceRod.y1, sourceRod.x2, sourceRod.y2,
+                  requestedRoi[0], requestedRoi[1], requestedRoi[2], requestedRoi[3],
+                  (int) roiStatus);
+    logLine(dbg);
+    const OfxStatus setStatus =
+        gPropHost->propSetDoubleN(outArgs, "OfxImageClipPropRoI_Source",
+                                  4, &sourceRod.x1);
+    if (setStatus != kOfxStatOK) {
+        std::snprintf(dbg, sizeof(dbg), "ROI could not set source RoI status=%d", (int) setStatus);
+        logLine(dbg);
         return kOfxStatReplyDefault;
+    }
     return kOfxStatOK;
 }
 

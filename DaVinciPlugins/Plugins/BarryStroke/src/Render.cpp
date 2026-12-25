@@ -42,6 +42,23 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
     double ext[2] = { 0.0, 0.0 };
     barrystroke::getFrameExtent(effect, haveSrcRod ? &srcRod : nullptr, ext);
 
+    OfxRectD dstRod = { 0.0, 0.0, 0.0, 0.0 };
+    OfxStatus dstRodSt = kOfxStatFailed;
+    if (dstClip && gEffectHost->clipGetRegionOfDefinition)
+        dstRodSt = gEffectHost->clipGetRegionOfDefinition(dstClip, time, &dstRod);
+
+    char dbg[1024];
+    std::snprintf(dbg, sizeof(dbg),
+                  "Render begin pos=%d width=%.6g scale=%.6g,%.6g win=%d,%d,%d,%d "
+                  "srcRod=%.6g,%.6g,%.6g,%.6g dstRod=%.6g,%.6g,%.6g,%.6g dstRodStatus=%d "
+                  "extent=%.6g,%.6g",
+                  fp.strokePos, fp.strokeW, rscale[0], rscale[1],
+                  win[0], win[1], win[2], win[3],
+                  srcRod.x1, srcRod.y1, srcRod.x2, srcRod.y2,
+                  dstRod.x1, dstRod.y1, dstRod.x2, dstRod.y2, (int) dstRodSt,
+                  ext[0], ext[1]);
+    logLine(dbg);
+
     // Fetch the complete source RoD. A null output region is intentional:
     // with tiles disabled the host supplies its full output RoD, including
     // the expansion reported by getRegionOfDefinition and any Transform canvas.
@@ -51,6 +68,9 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
         : gEffectHost->clipGetImage(srcClip, time, nullptr, &srcImg);
     OfxStatus dstSt = gEffectHost->clipGetImage(dstClip, time, nullptr, &dstImg);
     OfxStatus result = kOfxStatFailed;
+    std::snprintf(dbg, sizeof(dbg), "Render fetch srcStatus=%d dstStatus=%d",
+                  (int) srcSt, (int) dstSt);
+    logLine(dbg);
 
     // Units: percents become frame units. The render scale maps them to pixels.
     // Use the same metrics as the RoD action so the canvas includes the full
@@ -75,7 +95,7 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
         // and is the correct reference for an opaque video border.
         void *srcData = nullptr, *dstData = nullptr;
         int srcB[4] = { 0, 0, 0, 0 }, dstB[4] = { 0, 0, 0, 0 };
-        int frameB[4] = { 0, 0, 0, 0 };
+        int frameB[4] = { 0, 0, 0, 0 }, dstFrameB[4] = { 0, 0, 0, 0 };
         int srcRow = 0, dstRow = 0;
         char *srcDepth = nullptr, *dstDepth = nullptr;
 
@@ -85,6 +105,7 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
             gPropHost->propGetInt(srcImg, kOfxImagePropBounds, i, &srcB[i]);
             gPropHost->propGetInt(dstImg, kOfxImagePropBounds, i, &dstB[i]);
             gPropHost->propGetInt(srcImg, kOfxImagePropRegionOfDefinition, i, &frameB[i]);
+            gPropHost->propGetInt(dstImg, kOfxImagePropRegionOfDefinition, i, &dstFrameB[i]);
         }
         const bool haveFrameB = frameB[2] > frameB[0] && frameB[3] > frameB[1];
         if (!haveFrameB) {
@@ -122,6 +143,17 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
         int y1 = std::max(win[1], dstB[1]);
         int x2 = std::min(win[2], dstB[2]);
         int y2 = std::min(win[3], dstB[3]);
+
+        std::snprintf(dbg, sizeof(dbg),
+                      "Render geometry srcB=%d,%d,%d,%d dstB=%d,%d,%d,%d "
+                      "frameB=%d,%d,%d,%d dstFrameB=%d,%d,%d,%d "
+                      "write=%d,%d,%d,%d bpp=%d",
+                      srcB[0], srcB[1], srcB[2], srcB[3],
+                      dstB[0], dstB[1], dstB[2], dstB[3],
+                      frameB[0], frameB[1], frameB[2], frameB[3],
+                      dstFrameB[0], dstFrameB[1], dstFrameB[2], dstFrameB[3],
+                      x1, y1, x2, y2, bpp);
+        logLine(dbg);
 
         if (srcData && dstData && bpp > 0 && srcDepth && dstDepth && strcmp(srcDepth, dstDepth) == 0) {
             // Stroke geometry, in frame units. The stroke follows the alpha edge.
@@ -202,6 +234,12 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                     }
                     const bool opaqueFrame = frameIn && !frameOut;
                     const bool alphaEdge = frameIn && frameOut;
+                    std::snprintf(dbg, sizeof(dbg),
+                                  "Render classify frameIn=%d frameOut=%d opaque=%d alpha=%d "
+                                  "field=%d,%d,%d,%d",
+                                  (int) frameIn, (int) frameOut, (int) opaqueFrame, (int) alphaEdge,
+                                  ex1, ey1, ex2, ey2);
+                    logLine(dbg);
                     float radiusPx = radiusBase;
                     if (opaqueFrame) {
                         // The opaque reference is the complete RoD rectangle, not
@@ -300,6 +338,11 @@ OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle inArgs)
                     }
                 }
             }
+
+            std::snprintf(dbg, sizeof(dbg),
+                          "Render distance haveDist=%d haveClip=%d field=%d,%d width=%d",
+                          (int) haveDist, (int) haveClip, ex1, ey1, ew);
+            logLine(dbg);
 
             for (int y = y1; y < y2; ++y) {
                 const char *srcRowBase = nullptr;
