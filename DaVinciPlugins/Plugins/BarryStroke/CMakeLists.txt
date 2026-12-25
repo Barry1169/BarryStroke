@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 # Keep the release version in the original project() line.  Calling project()
 # in a subdirectory is intentional: it gives the plugin its own version while
 # the parent workspace retains its own project scope.
-project(BarryStroke VERSION 2.1.3 LANGUAGES CXX)
+project(BarryStroke VERSION 2.1.4 LANGUAGES CXX)
 
 # Preserve the original standalone default; multi-config generators choose per
 # configuration and are left alone.
