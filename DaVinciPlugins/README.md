@@ -30,16 +30,22 @@ created for those aliases.
 ```
 DaVinciPlugins/
 ├── OpenFX/SDK/                 shared, user-supplied SDK (git-ignored)
+├── Shared/
+│   ├── include/barry/          shared headers used by every plugin (header-only)
+│   ├── cmake/
+│   │   ├── BarryOpenFXSDK.cmake
+│   │   └── BarryPlugin.cmake   barry_add_plugin(): target, bundle, install
+│   └── tests/                  tests for the shared headers
+├── Templates/
+│   ├── NewPlugin/              working starter effect (copied by new-plugin.py)
+│   └── new-plugin.py           creates Plugins/<Name> from the template
 ├── Plugins/
 │   ├── BarryShape/
 │   ├── BarryStroke/
 │   └── ObjectRemoverPlugin/
-├── Shared/
-│   ├── include/                shared headers (placeholder)
-│   ├── src/                    shared sources (placeholder)
-│   └── cmake/
-│       ├── BarryOpenFXSDK.cmake
-│       └── BarryPlugin.cmake
+├── docs/
+│   ├── ADDING-A-PLUGIN.md      step-by-step guide for a new plugin
+│   └── SharedOFXFoundation-Proposal.md  design notes and phase log
 ├── build/                      generated; .gitkeep is tracked
 ├── Distribution/               release staging, git-ignored except README
 ├── CMakeLists.txt
@@ -156,14 +162,17 @@ BarryStroke's `build-install.sh` retains its Linux/macOS `--user` workflow.
 
 ## Adding another plugin
 
-1. Create `Plugins/<Name>/` with `src/`, `tests/`,
-   `resources/Info.plist.in`, `CMakeLists.txt`, `build-install.bat`, and
-   `README.md`.
-2. Include the shared helpers and call
-   `barry_add_plugin(<Name> VERSION ... SOURCES ...)`. Do not copy the target or
-   bundle logic into the new plugin.
-3. Prefix every test target and CTest name with the plugin name.
-4. Add `<Name>` to `BARRY_ENABLED_PLUGINS` and test both workspace and
-   standalone configurations.
+Start from the template and follow [`docs/ADDING-A-PLUGIN.md`](docs/ADDING-A-PLUGIN.md).
+In short:
 
-See `OpenFX/README.md`, `Shared/README.md`, and each plugin's README for details.
+```bat
+python Templates\new-plugin.py MyEffect
+```
+
+This creates `Plugins/MyEffect` from `Templates/NewPlugin`, with the identifiers
+renamed. Then add `MyEffect` to `BARRY_ENABLED_PLUGINS`, and build and test it
+both in the workspace and standalone. Do not copy the target or bundle logic into
+the new plugin; `barry_add_plugin()` does that.
+
+See `OpenFX/README.md`, `Shared/README.md`, `Templates/README.md`, and each plugin's
+README for details.

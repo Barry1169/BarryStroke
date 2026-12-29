@@ -1,10 +1,18 @@
 // Regions.h
-// Shared OFX region calculations for the spatial RoD/RoI actions and Render.
-// RoD and RoI values are canonical coordinates; image bounds are pixel
-// coordinates. Keeping the stroke reach here prevents the host-visible canvas
-// and the renderer from disagreeing about how far an Outside stroke reaches.
+// BarryStroke's region calculations: the stroke's reach, and the adapters that
+// keep Render.cpp and Plugin.cpp calling barrystroke:: by name.
+//
+// The geometry itself — render scale, the source RoD, the frame extent and the
+// rect algebra — is shared and lives in Shared/include/barry/FrameGeometry.h.
+// It is the same code with the same two host lessons baked in: never divide by
+// a render scale the host did not supply, and never trust ProjectExtent alone
+// (Resolve leaves it at zero, which made every percentage become one unit).
+//
+// These thin barrystroke:: forwards exist so the plugin's call sites and its
+// namespace are unchanged. Nothing below is duplicated logic.
 #pragma once
 #include "FrameParams.h"
+#include "barry/FrameGeometry.h"
 #include <algorithm>
 #include <cmath>
 
@@ -12,66 +20,38 @@ namespace barrystroke {
 
 inline bool finiteRod(const OfxRectD &r)
 {
-    return std::isfinite(r.x1) && std::isfinite(r.y1) &&
-           std::isfinite(r.x2) && std::isfinite(r.y2) &&
-           r.x1 != (double) kOfxFlagInfiniteMin &&
-           r.y1 != (double) kOfxFlagInfiniteMin &&
-           r.x2 != (double) kOfxFlagInfiniteMax &&
-           r.y2 != (double) kOfxFlagInfiniteMax &&
-           r.x2 > r.x1 && r.y2 > r.y1;
+    return barry::finiteRod(r);
 }
 
 inline bool getSourceRod(OfxImageEffectHandle effect, double time, OfxRectD &rod)
 {
-    if (!gEffectHost || !gEffectHost->clipGetHandle ||
-        !gEffectHost->clipGetRegionOfDefinition)
-        return false;
-
-    OfxImageClipHandle source = nullptr;
-    if (gEffectHost->clipGetHandle(effect, kOfxImageEffectSimpleSourceClipName,
-                                   &source, nullptr) != kOfxStatOK || !source)
-        return false;
-    if (gEffectHost->clipGetRegionOfDefinition(source, time, &rod) != kOfxStatOK)
-        return false;
-    return finiteRod(rod);
+    return barry::getSourceRod(gEffectHost, effect, time, rod);
 }
 
 inline void getRenderScale(OfxPropertySetHandle inArgs, double scale[2])
 {
-    scale[0] = scale[1] = 1.0;
-    if (!gPropHost || !inArgs)
-        return;
-    gPropHost->propGetDouble(inArgs, kOfxImageEffectPropRenderScale, 0, &scale[0]);
-    gPropHost->propGetDouble(inArgs, kOfxImageEffectPropRenderScale, 1, &scale[1]);
-    if (!(scale[0] > 0.0) || !std::isfinite(scale[0])) scale[0] = 1.0;
-    if (!(scale[1] > 0.0) || !std::isfinite(scale[1])) scale[1] = 1.0;
+    barry::getRenderScale(gPropHost, inArgs, scale);
 }
 
 // ProjectExtent is the documented source for percentages. Some hosts leave it
-// at zero during spatial actions, so use the source RoD's canonical size as a
-// fallback rather than silently treating a percent as one canonical unit.
+// at zero during spatial actions, so barry::getFrameExtent falls back to the
+// source RoD's canonical size rather than treating a percent as one unit.
 inline void getFrameExtent(OfxImageEffectHandle effect, const OfxRectD *sourceRod,
                            double extent[2])
 {
-    extent[0] = extent[1] = 0.0;
-    if (!gEffectHost || !gPropHost)
-        return;
-
-    OfxPropertySetHandle props = nullptr;
-    if (gEffectHost->getPropertySet(effect, &props) == kOfxStatOK && props) {
-        gPropHost->propGetDouble(props, kOfxImageEffectPropProjectExtent, 0, &extent[0]);
-        gPropHost->propGetDouble(props, kOfxImageEffectPropProjectExtent, 1, &extent[1]);
-        if (extent[0] > 0.0 && extent[1] > 0.0 &&
-            std::isfinite(extent[0]) && std::isfinite(extent[1]))
-            return;
-    }
-
-    extent[0] = extent[1] = 0.0;
-    if (sourceRod && finiteRod(*sourceRod)) {
-        extent[0] = sourceRod->x2 - sourceRod->x1;
-        extent[1] = sourceRod->y2 - sourceRod->y1;
-    }
+    barry::getFrameExtent(gEffectHost, gPropHost, effect, sourceRod, extent);
 }
+
+inline OfxRectD unionRod(const OfxRectD &a, const OfxRectD &b)
+{
+    return barry::unionRod(a, b);
+}
+
+// ---------------------------------------------------------------------------
+// Everything below is BarryStroke's own: how far the stroke and its glow reach
+// beyond the reference outline. RoD and RoI values are canonical coordinates;
+// image bounds are pixel coordinates.
+// ---------------------------------------------------------------------------
 
 struct StrokeMetrics {
     double width;
@@ -102,18 +82,6 @@ inline double outwardReach(const StrokeMetrics &m, int strokePos)
         return 0.0;
     const double centre = strokeCentre(m.width, strokePos);
     return std::max(0.0, -centre + m.width * 0.5 + m.softness * 0.5 + m.glow);
-}
-
-inline OfxRectD unionRod(const OfxRectD &a, const OfxRectD &b)
-{
-    if (!finiteRod(a)) return b;
-    if (!finiteRod(b)) return a;
-    OfxRectD result;
-    result.x1 = std::min(a.x1, b.x1);
-    result.y1 = std::min(a.y1, b.y1);
-    result.x2 = std::max(a.x2, b.x2);
-    result.y2 = std::max(a.y2, b.y2);
-    return result;
 }
 
 inline OfxRectD outputRod(const OfxRectD &sourceRod, const FrameParams &fp,
