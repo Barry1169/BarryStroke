@@ -32,7 +32,19 @@ jobs:
         run: cmake --build build --config Release --parallel
 
       - name: Run tests (Release)
-        run: ctest --test-dir build -C Release --output-on-failure
+        shell: bash
+        run: |
+          # Diagnostic: on failure, each failing line is also posted as an
+          # annotation so the reason is readable without downloading the log.
+          set +e
+          ctest --test-dir build -C Release --output-on-failure > ctest.log 2>&1
+          rc=$?
+          cat ctest.log
+          if [ $rc -ne 0 ]; then
+            grep -E "Test +#|Failed|FAILED|failed|Assert|rror|xpected" ctest.log | head -80 \
+              | while IFS= read -r line; do echo "::error::${line:0:400}"; done
+          fi
+          exit $rc
 
       # Also run Debug: the two configurations take different compiler paths
       # (iterator debugging and assertions). Single-config generators need a
@@ -95,7 +107,19 @@ jobs:
         run: cmake --build build --config Release --parallel
 
       - name: Run workspace tests
-        run: ctest --test-dir build -C Release --output-on-failure
+        shell: bash
+        run: |
+          # Diagnostic: on failure, each failing line is also posted as an
+          # annotation so the reason is readable without downloading the log.
+          set +e
+          ctest --test-dir build -C Release --output-on-failure > ctest.log 2>&1
+          rc=$?
+          cat ctest.log
+          if [ $rc -ne 0 ]; then
+            grep -E "Test +#|Failed|FAILED|failed|Assert|rror|xpected" ctest.log | head -80 \
+              | while IFS= read -r line; do echo "::error::${line:0:400}"; done
+          fi
+          exit $rc
 
       - name: Check all .ofx files were produced
         shell: bash
