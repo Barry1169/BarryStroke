@@ -1,65 +1,42 @@
 // FrameParams.cpp
 #include "FrameParams.h"
-
-namespace {
-
-// Read one parameter at the given time. If the parameter is missing, the value is left as it was.
-void getDouble(OfxParamSetHandle ps, const char *name, double t, double &v)
-{
-    OfxParamHandle h = nullptr;
-    if (gParamHost->paramGetHandle(ps, name, &h, nullptr) == kOfxStatOK && h)
-        gParamHost->paramGetValueAtTime(h, t, &v);
-}
-
-void getInt(OfxParamSetHandle ps, const char *name, double t, int &v)
-{
-    OfxParamHandle h = nullptr;
-    if (gParamHost->paramGetHandle(ps, name, &h, nullptr) == kOfxStatOK && h)
-        gParamHost->paramGetValueAtTime(h, t, &v);
-}
-
-void getRGB(OfxParamSetHandle ps, const char *name, double t, double *v)
-{
-    OfxParamHandle h = nullptr;
-    if (gParamHost->paramGetHandle(ps, name, &h, nullptr) == kOfxStatOK && h)
-        gParamHost->paramGetValueAtTime(h, t, &v[0], &v[1], &v[2]);
-}
-
-} // namespace
+#include "barry/ParamValues.h"
 
 FrameParams readFrameParams(OfxParamSetHandle ps, double t)
 {
+    // Every read goes through one ParamValues at time t (always paramGetValueAtTime).
+    // A missing parameter leaves the struct's default in place.
+    const barry::ParamValues pv(gParamHost, gPropHost, ps, t);
     FrameParams p;
 
-    getInt   (ps, "fillOn",       t, p.fillOn);
-    getInt   (ps, "fillType",     t, p.fillType);
-    int bgT = 0;                         // "Transparent background" checkbox
-    getInt   (ps, "bgTransparent", t, bgT);
+    p.fillOn     = pv.intOr("fillOn", p.fillOn);
+    p.fillType   = pv.intOr("fillType", p.fillType);
+    // "Transparent background" checkbox
+    const int bgT = pv.intOr("bgTransparent", 0);
     p.bgMode = bgT ? 1 : 0;
-    getRGB   (ps, "fillColor",    t, p.fillRGB);
-    getRGB   (ps, "fillColor2",   t, p.fill2RGB);
-    getDouble(ps, "gradAngle",    t, p.gradAngle);
-    getDouble(ps, "shapeOpacity", t, p.opacity);
+    pv.getRGB("fillColor", p.fillRGB);
+    pv.getRGB("fillColor2", p.fill2RGB);
+    p.gradAngle  = pv.realOr("gradAngle", p.gradAngle);
+    p.opacity    = pv.realOr("shapeOpacity", p.opacity);
 
-    getInt   (ps, "strokeOn",     t, p.strokeOn);
-    getDouble(ps, "strokeWidth",  t, p.strokeW);
-    getRGB   (ps, "strokeColor",  t, p.strokeRGB);
-    getDouble(ps, "strokeOpacity", t, p.strokeOpacity);
+    p.strokeOn   = pv.intOr("strokeOn", p.strokeOn);
+    p.strokeW    = pv.realOr("strokeWidth", p.strokeW);
+    pv.getRGB("strokeColor", p.strokeRGB);
+    p.strokeOpacity = pv.realOr("strokeOpacity", p.strokeOpacity);
     // strokeAlign order is Inside, Center, Outside. The stroke maths uses 0 Center, 1 Inside, 2 Outside.
-    int align = 1;
-    getInt(ps, "strokeAlign", t, align);
+    const int align = pv.intOr("strokeAlign", 1);
     p.strokePos = (align == 0) ? 1 : (align == 1) ? 0 : 2;
 
-    getDouble(ps, "feather",       t, p.feather);
-    getDouble(ps, "offsetX",       t, p.offX);
-    getDouble(ps, "offsetY",       t, p.offY);
-    getDouble(ps, "shapeScale",    t, p.scalePct);
-    getDouble(ps, "shapeRotation", t, p.rotDeg);
-    getDouble(ps, "cornerRadius",  t, p.cornerPct);
-    getDouble(ps, "cornerSmoothing", t, p.cornerSmooth);
+    p.feather    = pv.realOr("feather", p.feather);
+    p.offX       = pv.realOr("offsetX", p.offX);
+    p.offY       = pv.realOr("offsetY", p.offY);
+    p.scalePct   = pv.realOr("shapeScale", p.scalePct);
+    p.rotDeg     = pv.realOr("shapeRotation", p.rotDeg);
+    p.cornerPct  = pv.realOr("cornerRadius", p.cornerPct);
+    p.cornerSmooth = pv.realOr("cornerSmoothing", p.cornerSmooth);
 
-    getInt(ps, "viewMode",   t, p.viewMode);
-    getInt(ps, "invertMask", t, p.invertMask);
+    p.viewMode   = pv.intOr("viewMode", p.viewMode);
+    p.invertMask = pv.intOr("invertMask", p.invertMask);
     // The checkboxes switch whole features off.
     if (!p.fillOn)   p.fillType = kFillNone;
     if (!p.strokeOn) p.strokeW = 0.0;

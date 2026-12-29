@@ -57,7 +57,8 @@ int main()
     check("corner itself is cut off", nearestToCorner > 1.0);
     bool touchesEdges = false;   // the straight bottom edge survives between the arcs
     for (const Pt &p : r)
-        if (p.y == 0.0 && p.x > 0.0 && p.x < 100.0) touchesEdges = true;
+        // Tolerance, not ==: sin() at the arc's end differs by ~1e-15 between compilers.
+        if (std::fabs(p.y) < 1e-9 && p.x > 0.0 && p.x < 100.0) touchesEdges = true;
     check("touch points stay on the bottom edge", touchesEdges);
 
     // Oversized radius is clamped to half an edge, never NaN / outside the box.

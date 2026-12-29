@@ -1,123 +1,21 @@
 // Inspector.cpp
 #include "Inspector.h"
+#include "barry/ParamDefs.h"
+#include "barry/ParamValues.h"
 #include <cstdio>
-#include <initializer_list>
+#include <string>
 
 std::string gVisSig;
 
 // ---------------------------------------------------------------------------
-// Small helpers: one line per parameter instead of ten.
-// The ORDER of the calls is the order in the Inspector. A group must be defined before its children.
-// "secret" = hidden at the start. Anything the visibility table can hide must start hidden
-// when its default state says so, otherwise Reset leaves it showing.
-// ---------------------------------------------------------------------------
-namespace {
-
-OfxPropertySetHandle defineBase(OfxParamSetHandle ps, const char *type, const char *name,
-                                const char *label, const char *parent, bool secret)
-{
-    OfxPropertySetHandle p = nullptr;
-    gParamHost->paramDefine(ps, type, name, &p);
-    gPropHost->propSetString(p, kOfxPropLabel, 0, label);
-    if (parent) gPropHost->propSetString(p, kOfxParamPropParent, 0, parent);
-    if (secret) gPropHost->propSetInt(p, kOfxParamPropSecret, 0, 1);
-    return p;
-}
-
-void defineDouble(OfxParamSetHandle ps, const char *name, const char *label, double def,
-                  double mn, double mx, double dmn, double dmx, const char *parent = nullptr,
-                  bool secret = false)
-{
-    OfxPropertySetHandle p = defineBase(ps, kOfxParamTypeDouble, name, label, parent, secret);
-    gPropHost->propSetDouble(p, kOfxParamPropDefault, 0, def);
-    gPropHost->propSetDouble(p, kOfxParamPropMin, 0, mn);
-    gPropHost->propSetDouble(p, kOfxParamPropMax, 0, mx);
-    gPropHost->propSetDouble(p, kOfxParamPropDisplayMin, 0, dmn);
-    gPropHost->propSetDouble(p, kOfxParamPropDisplayMax, 0, dmx);
-}
-
-void defineBool(OfxParamSetHandle ps, const char *name, const char *label, int def,
-                const char *parent = nullptr, bool secret = false)
-{
-    OfxPropertySetHandle p = defineBase(ps, kOfxParamTypeBoolean, name, label, parent, secret);
-    gPropHost->propSetInt(p, kOfxParamPropDefault, 0, def);
-}
-
-void defineChoice(OfxParamSetHandle ps, const char *name, const char *label,
-                  std::initializer_list<const char *> options, int def, bool secret = false,
-                  const char *parent = nullptr)
-{
-    OfxPropertySetHandle p = defineBase(ps, kOfxParamTypeChoice, name, label, parent, secret);
-    int i = 0;
-    for (const char *o : options)
-        gPropHost->propSetString(p, kOfxParamPropChoiceOption, i++, o);
-    gPropHost->propSetInt(p, kOfxParamPropDefault, 0, def);
-}
-
-void defineRGB(OfxParamSetHandle ps, const char *name, const char *label, double r, double g, double b,
-               const char *parent = nullptr, bool secret = false)
-{
-    OfxPropertySetHandle p = defineBase(ps, kOfxParamTypeRGB, name, label, parent, secret);
-    gPropHost->propSetDouble(p, kOfxParamPropDefault, 0, r);
-    gPropHost->propSetDouble(p, kOfxParamPropDefault, 1, g);
-    gPropHost->propSetDouble(p, kOfxParamPropDefault, 2, b);
-}
-
-void defineGroup(OfxParamSetHandle ps, const char *name, const char *label, int open, bool secret = false)
-{
-    OfxPropertySetHandle p = defineBase(ps, kOfxParamTypeGroup, name, label, nullptr, secret);
-    gPropHost->propSetInt(p, kOfxParamPropGroupOpen, 0, open);
-}
-
-// Show or hide one parameter while the plugin runs (the Secret property).
-void setParamHidden(OfxParamSetHandle paramSet, const char *name, bool hidden)
-{
-    OfxParamHandle h = nullptr;
-    if (gParamHost->paramGetHandle(paramSet, name, &h, nullptr) != kOfxStatOK || !h)
-        return;
-    OfxPropertySetHandle props = nullptr;
-    if (gParamHost->paramGetPropertySet(h, &props) != kOfxStatOK || !props)
-        return;
-    gPropHost->propSetInt(props, kOfxParamPropSecret, 0, hidden ? 1 : 0);
-}
-
-int readInt(OfxParamSetHandle ps, const char *name, int def)
-{
-    OfxParamHandle h = nullptr;
-    int v = def;
-    if (gParamHost->paramGetHandle(ps, name, &h, nullptr) == kOfxStatOK && h)
-        gParamHost->paramGetValueAtTime(h, 0.0, &v);
-    return v;
-}
-
-double readDouble(OfxParamSetHandle ps, const char *name, double def)
-{
-    OfxParamHandle h = nullptr;
-    double v = def;
-    if (gParamHost->paramGetHandle(ps, name, &h, nullptr) == kOfxStatOK && h)
-        gParamHost->paramGetValueAtTime(h, 0.0, &v);
-    return v;
-}
-
-} // namespace
-
-// ---------------------------------------------------------------------------
 // Visibility rules. ONE table: "this parameter is visible when ...".
 // To hide or show a new control, add one row.
+//
+// The define* helpers and the typed parameter reads are shared now; the table
+// below and the signature that keeps the Inspector from being rearranged on
+// every event are BarryStroke's own.
 // ---------------------------------------------------------------------------
 namespace {
-
-void defineInt(OfxParamSetHandle ps, const char *name, const char *label,
-               int def, int mn, int mx, int dmn, int dmx,
-               const char *parent = nullptr, bool secret = false)
-{
-    OfxPropertySetHandle p = defineBase(ps, kOfxParamTypeInteger, name, label, parent, secret);
-    gPropHost->propSetInt(p, kOfxParamPropDefault, 0, def);
-    gPropHost->propSetInt(p, kOfxParamPropMin, 0, mn);
-    gPropHost->propSetInt(p, kOfxParamPropMax, 0, mx);
-    gPropHost->propSetInt(p, kOfxParamPropDisplayMin, 0, dmn);
-    gPropHost->propSetInt(p, kOfxParamPropDisplayMax, 0, dmx);
-}
 
 struct UiState {
     bool isDashed;
@@ -148,11 +46,14 @@ const Rule kRules[] = {
 
 UiState readUiState(OfxParamSetHandle ps)
 {
+    // Time 0.0, exactly as before: visibility follows the current checkbox
+    // values, not a keyframed value at whatever frame is being rendered.
+    const barry::ParamValues pv(gParamHost, gPropHost, ps, 0.0);
     UiState s;
-    s.isDashed   = readInt(ps, "strokeStyle", 0) != 0;
-    s.isGradient = readInt(ps, "colorMode",   0) == 1;
-    s.glowOn     = readInt(ps, "glowOn",      0) != 0;
-    s.rounding   = readDouble(ps, "roundness", 0.0) > 0.0;
+    s.isDashed   = pv.boolOr("strokeStyle", false);
+    s.isGradient = pv.intOr("colorMode", 0) == 1;
+    s.glowOn     = pv.boolOr("glowOn", false);
+    s.rounding   = pv.realOr("roundness", 0.0) > 0.0;
     return s;
 }
 
@@ -162,18 +63,12 @@ void applyVisibility(OfxParamSetHandle paramSet)
 {
     const UiState s = readUiState(paramSet);
     for (const Rule &r : kRules)
-        setParamHidden(paramSet, r.param, !r.visible(s));
+        barry::setParamHidden(gParamHost, gPropHost, paramSet, r.param, !r.visible(s));
 }
 
 void setGroupOpen(OfxParamSetHandle paramSet, const char *name, bool open)
 {
-    OfxParamHandle h = nullptr;
-    if (gParamHost->paramGetHandle(paramSet, name, &h, nullptr) != kOfxStatOK || !h)
-        return;
-    OfxPropertySetHandle props = nullptr;
-    if (gParamHost->paramGetPropertySet(h, &props) != kOfxStatOK || !props)
-        return;
-    gPropHost->propSetInt(props, kOfxParamPropGroupOpen, 0, open ? 1 : 0);
+    barry::setGroupOpen(gParamHost, gPropHost, paramSet, name, open);
 }
 
 void syncVisibility(OfxParamSetHandle paramSet, const void *instKey)
@@ -193,9 +88,16 @@ void syncVisibility(OfxParamSetHandle paramSet, const void *instKey)
 // ---------------------------------------------------------------------------
 // DescribeInContext. Inspector order, top to bottom: Stroke only.
 // The stroke follows the input's alpha edge automatically; no shape to set up.
+//
+// Every parameter below is defined by one barry::ParamDefs call. The call
+// order IS the Inspector order, and each script name is saved-project ABI:
+// never rename one, and add new controls at the end of their section.
 // ---------------------------------------------------------------------------
 OfxStatus describeInContext(OfxImageEffectHandle effect, OfxPropertySetHandle /*inArgs*/)
 {
+    if (!gEffectHost || !gPropHost || !gParamHost)
+        return kOfxStatErrMissingHostFeature;
+
     OfxPropertySetHandle clipProps;
 
     // The output clip: we produce RGBA.
@@ -209,13 +111,15 @@ OfxStatus describeInContext(OfxImageEffectHandle effect, OfxPropertySetHandle /*
     OfxParamSetHandle ps = nullptr;
     gEffectHost->getParamSet(effect, &ps);
 
+    barry::ParamDefs d(gParamHost, gPropHost, ps);
+
     // ---- Stroke ---------------------------------------------------------
     // Always active as soon as the effect is applied.
-    defineGroup (ps, "strokeGroup", "Stroke settings", 1, false);
-    defineDouble(ps, "strokeWidth",   "Stroke width (%)", 1.0, 0.0, 100.0, 0.0, 5.0, "strokeGroup", false);
-    defineChoice(ps, "strokeAlign",   "Stroke position", { "Inside", "Center", "Outside" }, 1, false, "strokeGroup");
-    defineDouble(ps, "strokeOpacity", "Stroke opacity (%)", 100.0, 0.0, 100.0, 0.0, 100.0, "strokeGroup", false);
-    defineDouble(ps, "feather",       "Feather (%)", 0.0, 0.0, 100.0, 0.0, 20.0, "strokeGroup", false);
+    d.group  ("strokeGroup", "Stroke settings", 1, false);
+    d.real   ("strokeWidth",   "Stroke width (%)", 1.0, 0.0, 100.0, 0.0, 5.0, "strokeGroup", false);
+    d.choice ("strokeAlign",   "Stroke position", { "Inside", "Center", "Outside" }, 1, "strokeGroup", false);
+    d.real   ("strokeOpacity", "Stroke opacity (%)", 100.0, 0.0, 100.0, 0.0, 100.0, "strokeGroup", false);
+    d.real   ("feather",       "Feather (%)", 0.0, 0.0, 100.0, 0.0, 20.0, "strokeGroup", false);
     // Roundness is an opening radius. At 100% it used to be a quarter of the
     // frame height, which erased any feature thinner than half the frame and
     // made the top of the slider destructive. 25% of the height is the ceiling
@@ -225,33 +129,33 @@ OfxStatus describeInContext(OfxImageEffectHandle effect, OfxPropertySetHandle /*
     // already circular on anything smaller than the frame, and the remaining
     // headroom exists only so old projects that stored larger values keep
     // loading rather than snapping.
-    defineDouble(ps, "roundness",     "Roundness (%)", 0.0, 0.0, 100.0, 0.0, 55.0, "strokeGroup", false);
+    d.real   ("roundness",     "Roundness (%)", 0.0, 0.0, 100.0, 0.0, 55.0, "strokeGroup", false);
     // Rounding the stroke is not rounding the picture. Off by default so the
     // effect still only draws on top of the input; on, the picture itself is
     // cut to the same rounded outline.
-    defineBool  (ps, "roundImage",    "Round the image too", 0, "strokeGroup", true);
-    defineChoice(ps, "blendMode",     "Blend mode", { "Normal", "Add", "Screen", "Multiply", "Overlay" }, 0, false, "strokeGroup");
+    d.boolBox("roundImage",    "Round the image too", 0, "strokeGroup", true);
+    d.choice ("blendMode",     "Blend mode", { "Normal", "Add", "Screen", "Multiply", "Overlay" }, 0, "strokeGroup", false);
 
     // ---- Style (Solid / Dashed) -----------------------------------------
-    defineGroup (ps, "styleGroup", "Style", 1, false);
-    defineChoice(ps, "strokeStyle", "Stroke style", { "Solid", "Dashed" }, 0, false, "styleGroup");
-    defineInt   (ps, "dashCount",   "Dash count", 24, 1, 200, 1, 80, "styleGroup", true);
-    defineDouble(ps, "dashRatio",   "Dash length (%)", 50.0, 0.0, 100.0, 0.0, 100.0, "styleGroup", true);
-    defineDouble(ps, "dashAngle",   "Dash angle (deg)", 0.0, -360.0, 360.0, 0.0, 360.0, "styleGroup", true);
-    defineChoice(ps, "dashCap",     "Dash cap", { "Flat", "Round" }, 0, true, "styleGroup");
+    d.group  ("styleGroup", "Style", 1, false);
+    d.choice ("strokeStyle", "Stroke style", { "Solid", "Dashed" }, 0, "styleGroup", false);
+    d.integer("dashCount",   "Dash count", 24, 1, 200, 1, 80, "styleGroup", true);
+    d.real   ("dashRatio",   "Dash length (%)", 50.0, 0.0, 100.0, 0.0, 100.0, "styleGroup", true);
+    d.real   ("dashAngle",   "Dash angle (deg)", 0.0, -360.0, 360.0, 0.0, 360.0, "styleGroup", true);
+    d.choice ("dashCap",     "Dash cap", { "Flat", "Round" }, 0, "styleGroup", true);
 
     // ---- Color (Solid / Gradient) ---------------------------------------
-    defineGroup (ps, "colorGroup", "Color", 1, false);
-    defineChoice(ps, "colorMode",   "Color mode", { "Solid", "Gradient" }, 0, false, "colorGroup");
-    defineRGB   (ps, "strokeColor", "Color 1", 1.0, 1.0, 1.0, "colorGroup", false);
-    defineRGB   (ps, "strokeColor2","Color 2", 0.0, 0.6, 1.0, "colorGroup", true);
-    defineDouble(ps, "gradAngle",   "Gradient angle (deg)", 0.0, -360.0, 360.0, 0.0, 360.0, "colorGroup", true);
+    d.group  ("colorGroup", "Color", 1, false);
+    d.choice ("colorMode",   "Color mode", { "Solid", "Gradient" }, 0, "colorGroup", false);
+    d.rgb    ("strokeColor", "Color 1", 1.0, 1.0, 1.0, "colorGroup", false);
+    d.rgb    ("strokeColor2","Color 2", 0.0, 0.6, 1.0, "colorGroup", true);
+    d.real   ("gradAngle",   "Gradient angle (deg)", 0.0, -360.0, 360.0, 0.0, 360.0, "colorGroup", true);
 
     // ---- Glow -----------------------------------------------------------
-    defineGroup (ps, "glowGroup", "Glow", 1, false);
-    defineBool  (ps, "glowOn",        "Glow", 0, "glowGroup", false);
-    defineDouble(ps, "glowSize",      "Glow size (%)", 2.0, 0.0, 50.0, 0.0, 10.0, "glowGroup", true);
-    defineDouble(ps, "glowIntensity", "Glow intensity (%)", 60.0, 0.0, 100.0, 0.0, 100.0, "glowGroup", true);
+    d.group  ("glowGroup", "Glow", 1, false);
+    d.boolBox("glowOn",        "Glow", 0, "glowGroup", false);
+    d.real   ("glowSize",      "Glow size (%)", 2.0, 0.0, 50.0, 0.0, 10.0, "glowGroup", true);
+    d.real   ("glowIntensity", "Glow intensity (%)", 60.0, 0.0, 100.0, 0.0, 100.0, "glowGroup", true);
 
     return kOfxStatOK;
 }

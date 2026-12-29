@@ -26,6 +26,13 @@ endif()
 
 enable_testing()
 
+# The shared layer's own self-checks. These need the OpenFX headers, so they are
+# added only when the plugin targets are; Shared/CMakeLists.txt returns early
+# otherwise, which is the SDK-free "tests only" build.
+if(BARRY_BUILD_PLUGINS)
+  add_subdirectory(Shared)
+endif()
+
 # Resolve legacy names without creating duplicate source trees or targets.
 set(_barry_added_plugins "")
 foreach(_barry_requested IN LISTS BARRY_ENABLED_PLUGINS)

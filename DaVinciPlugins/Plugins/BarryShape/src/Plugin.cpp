@@ -25,22 +25,15 @@ static void setHostFunc(OfxHost *hostStruct)
     gHost = hostStruct;
 }
 
-// Load: fetch the suites we need from the host.
+// Load: fetch the suites we need from the host. Which suites, and which
+// versions, is decided in Shared/include/barry/HostSuites.h.
 static OfxStatus onLoad(void)
 {
-    if (!gHost)
+    if (!loadSuites())
         return kOfxStatErrMissingHostFeature;
 
-    gEffectHost = (OfxImageEffectSuiteV1 *) gHost->fetchSuite(gHost->host, kOfxImageEffectSuite, 1);
-    gPropHost   = (OfxPropertySuiteV1 *)    gHost->fetchSuite(gHost->host, kOfxPropertySuite, 1);
-    gParamHost  = (OfxParameterSuiteV1 *)   gHost->fetchSuite(gHost->host, kOfxParameterSuite, 1);
-
-    // The draw suite is optional, so it is not part of the checks below.
-    gDrawHost = (OfxDrawSuiteV1 *) gHost->fetchSuite(gHost->host, kOfxDrawSuite, 1);
+    // The draw suite is optional, so it is not part of the required check.
     logLine(gDrawHost ? "draw suite: available" : "draw suite: NOT available");
-
-    if (!gEffectHost || !gPropHost || !gParamHost)
-        return kOfxStatErrMissingHostFeature;
 
     return kOfxStatOK;
 }

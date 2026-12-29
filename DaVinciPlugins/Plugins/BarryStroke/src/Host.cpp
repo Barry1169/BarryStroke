@@ -1,23 +1,17 @@
 // Host.cpp
 #include "Host.h"
+#include "barry/Logger.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
-// Temporary Resolve diagnostics. The log is written beside the user's temp
-// folder rather than to a machine-specific D: path. Restore 0 after diagnosis.
-#ifndef OFX_DEBUG_LOG
-#define OFX_DEBUG_LOG 1
-#endif
-
-OfxHost               *gHost       = nullptr;
-OfxImageEffectSuiteV1 *gEffectHost = nullptr;
-OfxPropertySuiteV1    *gPropHost   = nullptr;
-OfxParameterSuiteV1   *gParamHost  = nullptr;
-OfxDrawSuiteV1        *gDrawHost   = nullptr;
-
-#if OFX_DEBUG_LOG
 namespace {
+
+barry::HostSuites gSuites;
+
+// TEMP on Windows / TMPDIR elsewhere, falling back to the working folder.
+// The folder and the file name are plugin-specific, so this stays here; only
+// the writing itself is shared.
 void logPath(char *buf, size_t size)
 {
 #if defined(_WIN32)
@@ -39,20 +33,55 @@ void logPath(char *buf, size_t size)
         std::snprintf(buf, size, "BarryStroke.log");
     }
 }
+
+std::string logFilePath()
+{
+    char path[512];
+    logPath(path, sizeof(path));
+    return std::string(path);
+}
+
 } // namespace
-#endif
+
+OfxHost               *gHost       = nullptr;
+OfxImageEffectSuiteV1 *gEffectHost = nullptr;
+OfxPropertySuiteV1    *gPropHost   = nullptr;
+OfxParameterSuiteV1   *gParamHost  = nullptr;
+OfxDrawSuiteV1        *gDrawHost   = nullptr;
+
+bool loadSuites()
+{
+    if (gHost == nullptr)
+        return false;
+    if (!gSuites.fetch(gHost))
+        return false;
+
+    // The suites are genuinely const; the globals above are a plugin-local
+    // convenience for call sites that predate the shared layer. One cast, in
+    // one place, rather than one per call site.
+    gHost       = const_cast<OfxHost               *>(gSuites.host);
+    gEffectHost = const_cast<OfxImageEffectSuiteV1 *>(gSuites.effect);
+    gPropHost   = const_cast<OfxPropertySuiteV1    *>(gSuites.props);
+    gParamHost  = const_cast<OfxParameterSuiteV1   *>(gSuites.params);
+    gDrawHost   = const_cast<OfxDrawSuiteV1        *>(gSuites.draw);
+    return true;
+}
 
 void logLine(const char *text)
 {
-#if OFX_DEBUG_LOG
-    char path[512];
-    logPath(path, sizeof(path));
-    FILE *f = std::fopen(path, "a");
-    if (f) {
-        std::fprintf(f, "%s\n", text);
-        std::fclose(f);
-    }
-#else
-    (void) text;
-#endif
+    // Configured on first use, because logLine is called from OfxGetPlugin and
+    // OfxGetNumberOfPlugins, which can run before kOfxActionLoad. A function
+    // local static is initialised once and thread-safely.
+    static const bool configured = [] {
+        barry::Logger::instance().setFilePath(logFilePath());
+        // BarryStroke has always logged by default. The note in Plugin.cpp
+        // calls this temporary Resolve diagnostics; keep the behaviour rather
+        // than silently turning the log off.
+        barry::Logger::instance().setLevel(barry::LogLevel::Verbose);
+        return true;
+    }();
+    (void) configured;
+
+    if (text != nullptr)
+        barryLogDebug("%s", text);
 }

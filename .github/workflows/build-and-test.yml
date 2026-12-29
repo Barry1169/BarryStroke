@@ -109,3 +109,71 @@ jobs:
             fi
             echo "Built: $found"
           done
+
+  # Keeps the starter template honest. It builds the template as it ships, then
+  # runs the generator on a copy of the workspace and builds the plugin it makes.
+  # Neither is in BARRY_ENABLED_PLUGINS, so the jobs above never compile them.
+  template-check:
+    name: Template and generator (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Checkout DaVinciPlugins workspace
+        uses: actions/checkout@v4
+
+      - name: Checkout OpenFX SDK (OFX_Release_1.5.1)
+        uses: actions/checkout@v4
+        with:
+          repository: AcademySoftwareFoundation/openfx
+          ref: OFX_Release_1.5.1
+          path: ofx-sdk
+
+      - name: Set up Python (for the generator)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Build the template as shipped
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            gen=(-G "Visual Studio 18 2026" -A x64)
+          else
+            gen=(-DCMAKE_BUILD_TYPE=Release)
+          fi
+          cmake -S DaVinciPlugins/Templates/NewPlugin -B template-build "${gen[@]}" \
+            -DOFX_SDK_DIR="${{ github.workspace }}/ofx-sdk"
+          cmake --build template-build --config Release --parallel
+          ctest --test-dir template-build -C Release --output-on-failure
+
+      - name: Generate a plugin and build it
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            gen=(-G "Visual Studio 18 2026" -A x64)
+          else
+            gen=(-DCMAKE_BUILD_TYPE=Release)
+          fi
+
+          # Work on a copy so the checkout stays clean.
+          rm -rf template-check
+          mkdir template-check
+          cp -R DaVinciPlugins template-check/
+          cd template-check/DaVinciPlugins
+          python Templates/new-plugin.py CiSample
+
+          # No template name may survive the rename.
+          if grep -rIl "NewPlugin" Plugins/CiSample; then
+            echo "::error::NewPlugin still appears in the generated plugin" >&2
+            exit 1
+          fi
+
+          cmake -S Plugins/CiSample -B ../sample-build "${gen[@]}" \
+            -DOFX_SDK_DIR="${{ github.workspace }}/ofx-sdk"
+          cmake --build ../sample-build --config Release --parallel
+          ctest --test-dir ../sample-build -C Release --output-on-failure
