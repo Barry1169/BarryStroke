@@ -41,7 +41,7 @@ jobs:
           rc=$?
           cat ctest.log
           if [ $rc -ne 0 ]; then
-            grep -E "Test +#|Failed|FAILED|failed|Assert|rror|xpected" ctest.log | head -80 \
+            grep -E "Test +#|FAIL|Failed|failed|Assert|rror|xpected" ctest.log | head -80 \
               | while IFS= read -r line; do echo "::error::${line:0:400}"; done
           fi
           exit $rc
@@ -116,7 +116,7 @@ jobs:
           rc=$?
           cat ctest.log
           if [ $rc -ne 0 ]; then
-            grep -E "Test +#|Failed|FAILED|failed|Assert|rror|xpected" ctest.log | head -80 \
+            grep -E "Test +#|FAIL|Failed|failed|Assert|rror|xpected" ctest.log | head -80 \
               | while IFS= read -r line; do echo "::error::${line:0:400}"; done
           fi
           exit $rc
