@@ -40,8 +40,9 @@ for /d %%D in ("%BUNDLE_ROOT%\*.ofx.bundle") do (
     if exist "%%D\" (
         echo      installing %%~nxD
         set "DEST=%OFX_PLUGIN_DIR%\%%~nxD"
-        if exist "%DEST%" rmdir /s /q "%DEST%"
-        xcopy /E /I /Y "%%D" "%DEST%" >nul
+        rem Delayed expansion is used below because the plain form is read before the set runs.
+        if exist "!DEST!" rmdir /s /q "!DEST!"
+        xcopy /E /I /Y "%%D" "!DEST!" >nul
         if errorlevel 1 goto fail
         set "INSTALLED=1"
     )
